@@ -1,0 +1,78 @@
+{{define "content"}}
+<section class="hero">
+  <p class="eyebrow">MODEL &nbsp;·&nbsp; VIEW &nbsp;·&nbsp; CONTROLLER</p>
+  <h1>Go 基础 Web 服务</h1>
+  <p class="lead">
+    仅依赖 Go 标准库实现的分层 Web 服务：<code>net/http</code> 提供方法与路径参数路由，
+    <code>log/slog</code> 输出结构化日志，<code>html/template</code> 渲染页面视图，
+    <code>encoding/json</code> 输出统一响应包体。所有依赖均通过构造函数注入，可独立测试。
+  </p>
+  <div class="chips">
+    <span class="chip">{{.GoVersion}}</span>
+    <span class="chip">数据源 <code>{{.Driver}}</code></span>
+    <span class="chip">用户 <strong>{{.Statistics.Total}}</strong></span>
+    <span class="chip">API 前缀 <code>{{.APIPrefix}}</code></span>
+    <span class="chip">{{timefmt .Now}}</span>
+  </div>
+</section>
+
+<section class="grid grid-4" style="margin-bottom:20px">
+  <article class="card stat">
+    <p class="label">TOTAL</p>
+    <p class="value">{{.Statistics.Total}}</p>
+  </article>
+  <article class="card stat">
+    <p class="label">ACTIVE</p>
+    <p class="value" style="color:var(--ok)">{{.Statistics.ByStatus.active}}</p>
+  </article>
+  <article class="card stat">
+    <p class="label">INACTIVE</p>
+    <p class="value" style="color:var(--warn)">{{.Statistics.ByStatus.inactive}}</p>
+  </article>
+  <article class="card stat">
+    <p class="label">DISABLED</p>
+    <p class="value" style="color:var(--bad)">{{.Statistics.ByStatus.disabled}}</p>
+  </article>
+</section>
+
+<section class="card">
+  <h2>分层架构</h2>
+  <p class="desc">依赖方向自上而下单向流动，任何一层都只依赖其下游，不反向依赖。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th style="width:14%">分层</th><th style="width:26%">包路径</th><th>职责</th></tr></thead>
+      <tbody>
+      {{range .Layers}}
+        <tr><td><strong>{{.Name}}</strong></td><td class="mono small">{{.Package}}</td><td class="muted">{{.Duty}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>接口一览</h2>
+  <p class="desc">JSON 接口统一返回 <code>{code, message, data, request_id, timestamp}</code> 包体。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th style="width:90px">方法</th><th style="width:38%">路径</th><th>说明</th></tr></thead>
+      <tbody>
+      {{range .Endpoints}}
+        <tr>
+          <td><span class="{{methodClass .Method}}">{{.Method}}</span></td>
+          <td class="mono small">{{.Path}}</td>
+          <td class="muted">{{.Summary}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>快速验证</h2>
+  <p class="desc">复制以下命令即可完整走一遍增删改查。</p>
+  <pre class="code">{{range .CurlHints}}{{.}}
+{{end}}</pre>
+</section>
+{{end}}

@@ -1,0 +1,15 @@
+.git
+.gitignore
+bin/
+dist/
+coverage*
+*.md
+docs/
+Makefile
+scripts/
+.golangci.yml
+.editorconfig
+.env
+configs/
+Dockerfile
+.dockerignore

@@ -1,0 +1,48 @@
+# ---- 构建产物 ----
+/bin/
+/dist/
+/build/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+server
+server.test
+
+# ---- 测试与覆盖率 ----
+*.out
+*.test
+coverage.txt
+coverage.html
+coverage/
+
+# ---- 依赖与缓存 ----
+/vendor/
+.gocache/
+.gomodcache/
+
+# ---- 运行时文件 ----
+*.log
+logs/
+tmp/
+*.pid
+
+# ---- 本地配置（含敏感信息） ----
+.env
+.env.local
+*.local.json
+configs/app.env
+
+# ---- 编辑器 / 操作系统 ----
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ---- 调试 / 性能分析 ----
+__debug_bin*
+debug
+*.pprof

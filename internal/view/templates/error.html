@@ -1,0 +1,29 @@
+{{define "content"}}
+<section class="card error-hero">
+  <p class="code">{{.Status}}</p>
+  <h1>{{.Message}}</h1>
+  {{if .Hint}}<p class="muted">{{.Hint}}</p>{{end}}
+  <p class="muted small" style="margin-top:18px">
+    业务错误码 <code>{{.Code}}</code> · request_id <code>{{.RequestID}}</code>
+  </p>
+  <div class="actions" style="justify-content:center;margin-top:24px">
+    <a class="btn" href="/">返回首页</a>
+    <a class="btn ghost" href="/users">用户列表</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2>可能的原因</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th style="width:90px">状态码</th><th>含义</th><th>处理建议</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method">400</span></td><td>请求参数不合法</td><td class="muted">检查请求体 JSON 字段与查询参数取值。</td></tr>
+        <tr><td><span class="method method-get">404</span></td><td>资源或路由不存在</td><td class="muted">确认路径与用户 ID 是否正确。</td></tr>
+        <tr><td><span class="method method-post">409</span></td><td>状态冲突</td><td class="muted">邮箱已存在，或用户处于 disabled 终态。</td></tr>
+        <tr><td><span class="method method-delete">500</span></td><td>服务端内部错误</td><td class="muted">用 request_id 检索服务端日志定位堆栈。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}

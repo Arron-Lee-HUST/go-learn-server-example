@@ -1,0 +1,120 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <h1>用户管理</h1>
+    <p class="muted">共 <strong>{{.Total}}</strong> 条记录 · 第 {{.Page}} / {{if eq .Pages 0}}1{{else}}{{.Pages}}{{end}} 页 · 每页 {{.Size}} 条</p>
+  </div>
+  <div class="actions">
+    <a class="btn ghost" href="{{.APIPrefix}}/users" target="_blank" rel="noopener">查看 JSON</a>
+    <a class="btn" href="#create">新建用户</a>
+  </div>
+</section>
+
+{{if .Notice}}
+<div class="alert">
+  <p class="t">操作成功</p>
+  <p>{{.Notice}}</p>
+</div>
+{{end}}
+
+<section class="card">
+  <h2>筛选与排序</h2>
+  <p class="desc">表单以 GET 提交，筛选条件全部体现在 URL 上，因此可以直接收藏或分享链接。</p>
+  <form class="filters" method="get" action="/users">
+    <div class="field">
+      <label for="keyword">keyword</label>
+      <input id="keyword" type="search" name="keyword" value="{{.Keyword}}" placeholder="按名称或邮箱模糊搜索" maxlength="64">
+    </div>
+    <div class="field">
+      <label for="status">status</label>
+      <select id="status" name="status">
+        <option value="">全部状态</option>
+        {{range .Statuses}}<option value="{{.}}"{{if eq . $.Status}} selected{{end}}>{{statusLabel .}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label for="sort_by">sort_by</label>
+      <select id="sort_by" name="sort_by">
+        {{range .SortFields}}<option value="{{.}}"{{if eq . $.SortBy}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label for="order">order</label>
+      <select id="order" name="order">
+        <option value="desc"{{if eq .Order "desc"}} selected{{end}}>降序</option>
+        <option value="asc"{{if eq .Order "asc"}} selected{{end}}>升序</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn" type="submit">筛选</button>
+      <a class="btn ghost" href="/users">重置</a>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>用户列表</h2>
+  <p class="desc">该表格由 <code>html/template</code> 渲染，所有字段自动做 HTML 转义。</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:26%">ID</th><th>名称</th><th>邮箱</th>
+          <th style="width:88px">状态</th><th style="width:170px">创建时间</th><th style="width:170px">更新时间</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Users}}
+        <tr>
+          <td class="mono small muted">{{.ID}}</td>
+          <td><strong>{{.Name}}</strong></td>
+          <td class="mono small">{{.Email}}</td>
+          <td><span class="{{statusClass .Status}}">{{statusLabel .Status}}</span></td>
+          <td class="small muted">{{timefmt .CreatedAt}}</td>
+          <td class="small muted">{{timefmt .UpdatedAt}}</td>
+        </tr>
+      {{else}}
+        <tr><td colspan="6" class="empty">没有匹配的用户，试试调整筛选条件。</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager">
+    <span class="info">第 {{.Page}} / {{if eq .Pages 0}}1{{else}}{{.Pages}}{{end}} 页 · 共 {{.Total}} 条记录</span>
+    <span class="links">
+      {{if .HasPrev}}<a href="/users{{.QueryString .PrevPage}}">← 上一页</a>{{else}}<span>← 上一页</span>{{end}}
+      <span class="current">{{.Page}}</span>
+      {{if .HasNext}}<a href="/users{{.QueryString .NextPage}}">下一页 →</a>{{else}}<span>下一页 →</span>{{end}}
+    </span>
+  </div>
+</section>
+
+<section class="card" id="create">
+  <h2>新建用户</h2>
+  <p class="desc">
+    表单以 <code>application/x-www-form-urlencoded</code> 提交到 <code>POST /users</code>，
+    成功后按 POST-Redirect-GET 模式以 303 跳转回列表页，避免刷新导致重复提交。
+  </p>
+  <form class="form" method="post" action="/users">
+    <div class="field">
+      <label for="name">name *</label>
+      <input id="name" name="name" type="text" required minlength="1" maxlength="64" placeholder="张三">
+    </div>
+    <div class="field">
+      <label for="email">email *</label>
+      <input id="email" name="email" type="email" required maxlength="254" placeholder="zhangsan@example.com">
+    </div>
+    <div class="field">
+      <label for="new-status">status</label>
+      <select id="new-status" name="status">
+        {{range .Statuses}}<option value="{{.}}">{{statusLabel .}}</option>{{end}}
+      </select>
+    </div>
+    <div class="actions" style="grid-column:1/-1">
+      <button class="btn" type="submit">创建</button>
+      <span class="muted small">带 * 的字段必填</span>
+    </div>
+  </form>
+</section>
+{{end}}

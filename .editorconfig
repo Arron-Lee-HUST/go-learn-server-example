@@ -1,0 +1,30 @@
+# https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Go 官方约定：源码必须使用 Tab 缩进（gofmt 强制）
+[*.go]
+indent_style = tab
+indent_size = 4
+
+[Makefile]
+indent_style = tab
+
+# Windows PowerShell 5.1 会把无 BOM 的文件按系统 ANSI 代码页（中文机器为 GBK）解码，
+# 脚本中的中文会乱码，甚至吞掉字符串的收尾引号导致解析失败，因此 PowerShell 脚本必须带 BOM。
+# PowerShell 7+ 对 BOM 同样兼容，不会影响 pwsh 用户。
+[*.ps1]
+charset = utf-8-bom
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{yml,yaml,json,toml}]
+indent_size = 2

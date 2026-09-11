@@ -1,0 +1,713 @@
+openapi: 3.0.3
+info:
+  title: go-mvc-server API
+  version: "1.0.0"
+  description: |
+    基于 Go 标准库实现的 MVC 分层 Web 服务的 JSON API 契约。
+
+    ## 统一响应包体
+    所有 JSON 接口（探针除外）都返回 Envelope 结构：
+    - code 为 0 表示成功，非 0 时与 HTTP 状态码语义对应；
+    - data 在出错时省略；
+    - errors 仅在字段级校验失败时出现，一次返回全部问题；
+    - request_id 与响应头 X-Request-ID 一致，排障时优先提供它。
+
+    ## 路径前缀
+    业务接口的前缀由环境变量 API_PREFIX 控制，默认 /api/v1。
+    探针（/healthz、/readyz、/versionz）刻意不挂在前缀下，方便负载均衡器与编排系统直接访问。
+
+    ## 分页
+    page 小于 1 时归一化为 1；page_size 缺省取 API_DEFAULT_PAGE_SIZE（默认 20），
+    超过 API_MAX_PAGE_SIZE（默认 100）时被截断。
+
+    ## 用户状态机
+    active 与 inactive 可以互相流转；任意状态都可以流转到 disabled；
+    disabled 是终态，再次流转返回 409。重复设置为当前状态视为幂等成功。
+  license:
+    name: MIT
+
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本地开发（SERVER_HOST / SERVER_PORT 可覆盖）
+
+tags:
+  - name: probes
+    description: 存活、就绪与版本探针
+  - name: users
+    description: 用户资源的增删改查
+
+paths:
+  /healthz:
+    get:
+      tags: [probes]
+      summary: 存活探针
+      description: 只要进程还能处理请求就返回 200，不检查任何外部依赖。
+      operationId: getLive
+      responses:
+        "200":
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+
+  /readyz:
+    get:
+      tags: [probes]
+      summary: 就绪探针
+      description: 逐项执行依赖检查，任一失败即返回 503；编排系统据此摘除流量而不重启实例。
+      operationId: getReady
+      responses:
+        "200":
+          description: 全部依赖可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "503":
+          description: 至少一项依赖检查失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /versionz:
+    get:
+      tags: [probes]
+      summary: 构建信息
+      description: 返回通过 -ldflags 注入的版本、commit、构建日期与运行时信息。
+      operationId: getVersion
+      responses:
+        "200":
+          description: 构建信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildInfo"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+
+  /api/v1/users:
+    get:
+      tags: [users]
+      summary: 分页查询用户
+      operationId: listUsers
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 按名称或邮箱模糊匹配，大小写不敏感，最长 64 字符。
+          schema:
+            type: string
+            maxLength: 64
+          example: alice
+        - name: status
+          in: query
+          required: false
+          description: 按状态过滤，空值表示不过滤。
+          schema:
+            $ref: "#/components/schemas/UserStatus"
+        - name: sort_by
+          in: query
+          required: false
+          description: 排序字段白名单，杜绝 ORDER BY 注入。
+          schema:
+            type: string
+            enum: [created_at, updated_at, name, email]
+            default: created_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000
+            default: 20
+      responses:
+        "200":
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UserList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    post:
+      tags: [users]
+      summary: 创建用户
+      description: 邮箱归一化（去空白 + 小写）后作为唯一性索引键。
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            examples:
+              active:
+                summary: 创建一个启用状态的用户
+                value:
+                  name: 李四
+                  email: lisi@example.com
+                  status: active
+              defaults:
+                summary: 省略 status 时默认 active
+                value:
+                  name: 王五
+                  email: wangwu@example.com
+      responses:
+        "201":
+          description: 创建成功，响应头带 Location。
+          headers:
+            Location:
+              description: 新建资源的 URI。
+              schema:
+                type: string
+              example: /api/v1/users/9e8d7c6b-5a49-4321-8765-432109876543
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 用户 ID，必须是合法 UUID；否则返回 422。
+        schema:
+          type: string
+          format: uuid
+        example: 6f1e2a34-5b6c-4d7e-8f90-1a2b3c4d5e60
+
+    get:
+      tags: [users]
+      summary: 按 ID 查询用户
+      operationId: getUser
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      tags: [users]
+      summary: 部分更新用户（与 PATCH 等价）
+      operationId: putUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/UserUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    patch:
+      tags: [users]
+      summary: 部分更新用户
+      description: |
+        仅对显式提供的字段生效。字段使用可空语义区分「未提供」与「显式置空」：
+        {} 会被拒绝（400），{"name": ""} 会因领域校验失败被拒绝（400）。
+      operationId: patchUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+            examples:
+              renameOnly:
+                summary: 只改名字
+                value:
+                  name: 李四（已改名）
+      responses:
+        "200":
+          $ref: "#/components/responses/UserUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      tags: [users]
+      summary: 删除用户
+      operationId: deleteUser
+      responses:
+        "204":
+          description: 删除成功，无响应体。
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/status:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    patch:
+      tags: [users]
+      summary: 变更用户状态
+      description: 遵循领域状态机；disabled 为终态，再次流转返回 409。
+      operationId: changeUserStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeStatusRequest"
+            example:
+              status: inactive
+      responses:
+        "200":
+          $ref: "#/components/responses/UserUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes: {}
+
+  parameters:
+    RequestIDHeader:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: |
+        客户端可传入自己的链路 ID（不超过 128 字节且不含控制字符），服务端会复用并回显；
+        非法或缺失时服务端生成 UUID v4。
+      schema:
+        type: string
+        maxLength: 128
+
+  schemas:
+    Envelope:
+      type: object
+      description: 所有 JSON 接口的统一响应包体。
+      required: [code, message, timestamp]
+      properties:
+        code:
+          type: integer
+          description: 业务错误码，0 表示成功。
+          example: 0
+        message:
+          type: string
+          description: 面向调用方的消息，不含内部实现细节。
+          example: ok
+        data:
+          description: 成功时的业务数据；出错时省略。
+          nullable: true
+        errors:
+          type: array
+          description: 字段级校验错误；仅在 400 校验失败时出现。
+          items:
+            $ref: "#/components/schemas/FieldError"
+        request_id:
+          type: string
+          description: 与响应头 X-Request-ID 一致。
+          example: 6f9c1e2a-4b7d-4c31-9a52-0f8e7d6c5b41
+        timestamp:
+          type: integer
+          format: int64
+          description: 服务端生成响应的 Unix 毫秒时间戳。
+          example: 1788624000000
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: email
+        message:
+          type: string
+          example: 必须是合法的邮箱地址
+
+    ErrorEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+      example:
+        code: 40900
+        message: email already registered
+        request_id: 6f9c1e2a-4b7d-4c31-9a52-0f8e7d6c5b41
+        timestamp: 1788624000000
+
+    ValidationErrorEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+      example:
+        code: 40000
+        message: request validation failed
+        errors:
+          - field: name
+            message: 不能为空
+          - field: email
+            message: 必须是合法的邮箱地址
+        request_id: 6f9c1e2a-4b7d-4c31-9a52-0f8e7d6c5b41
+        timestamp: 1788624000000
+
+    UserStatus:
+      type: string
+      enum: [active, inactive, disabled]
+      description: 用户账号生命周期状态。disabled 为终态。
+
+    User:
+      type: object
+      required: [id, name, email, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 6f1e2a34-5b6c-4d7e-8f90-1a2b3c4d5e60
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: 张伟
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          example: zhangwei@example.com
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserList:
+      type: object
+      required: [items, total, page, size, pages]
+      properties:
+        items:
+          type: array
+          description: 空结果序列化为 [] 而不是 null。
+          items:
+            $ref: "#/components/schemas/User"
+        total:
+          type: integer
+          description: 满足过滤条件的记录总数（不受分页影响）。
+          example: 6
+        page:
+          type: integer
+          example: 1
+        size:
+          type: integer
+          description: 实际生效的页大小（可能被 API_MAX_PAGE_SIZE 截断）。
+          example: 20
+        pages:
+          type: integer
+          example: 1
+
+    CreateUserRequest:
+      type: object
+      required: [name, email]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 首尾空白会被去除，且不允许包含控制字符。
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          description: 归一化为小写后作为唯一性索引键。
+        status:
+          allOf:
+            - $ref: "#/components/schemas/UserStatus"
+          description: 省略时默认 active。
+
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 至少提供一个字段，否则返回 400。
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        email:
+          type: string
+          format: email
+        status:
+          allOf:
+            - $ref: "#/components/schemas/UserStatus"
+          description: 通过状态变更接口或本字段流转，均需满足状态机约束。
+
+    ChangeStatusRequest:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          allOf:
+            - $ref: "#/components/schemas/UserStatus"
+
+    HealthResponse:
+      type: object
+      required: [status, version, commit, date, go_version, platform, uptime]
+      properties:
+        status:
+          type: string
+          enum: [ok, fail]
+        version:
+          type: string
+          example: dev
+        commit:
+          type: string
+          example: none
+        date:
+          type: string
+          example: unknown
+        go_version:
+          type: string
+          example: go1.26.1
+        platform:
+          type: string
+          example: windows/amd64
+        uptime:
+          type: string
+          description: 进程运行时长，精度到秒。
+          example: 2m30s
+        checks:
+          type: array
+          description: 仅就绪探针返回。
+          items:
+            $ref: "#/components/schemas/CheckItem"
+
+    CheckItem:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+          example: repository
+        status:
+          type: string
+          enum: [ok, fail]
+        message:
+          type: string
+          description: 失败原因；未实现的检查会返回 check not implemented。
+
+    BuildInfo:
+      type: object
+      required: [version, commit, date, go_version, platform]
+      properties:
+        version:
+          type: string
+        commit:
+          type: string
+        date:
+          type: string
+        go_version:
+          type: string
+        platform:
+          type: string
+
+  responses:
+    BadRequest:
+      description: 请求语法或参数不合法（JSON 解析失败、未知字段、字段校验失败）。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          example:
+            code: 40000
+            message: request validation failed
+            errors:
+              - field: email
+                message: 必须是合法的邮箱地址
+            request_id: 6f9c1e2a-4b7d-4c31-9a52-0f8e7d6c5b41
+            timestamp: 1788624000000
+
+    NotFound:
+      description: 资源不存在。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 40400
+            message: user not found
+            request_id: 6f9c1e2a-4b7d-4c31-9a52-0f8e7d6c5b41
+            timestamp: 1788624000000
+
+    MethodNotAllowed:
+      description: 路径已注册但方法不匹配；响应头 Allow 列出可用方法。
+      headers:
+        Allow:
+          schema:
+            type: string
+          example: GET, HEAD
+
+    Conflict:
+      description: 与当前资源状态冲突（邮箱已注册、非法状态流转）。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          examples:
+            emailExists:
+              value:
+                code: 40900
+                message: email already registered
+                timestamp: 1788624000000
+            illegalTransition:
+              value:
+                code: 40900
+                message: illegal user status transition
+                timestamp: 1788624000000
+
+    PayloadTooLarge:
+      description: 请求体超过 API_MAX_BODY_BYTES。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 41300
+            message: request body must not exceed 1048576 bytes
+            timestamp: 1788624000000
+
+    UnprocessableEntity:
+      description: 格式正确但语义无法处理，例如路径参数不是合法 UUID。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 42200
+            message: invalid request payload
+            timestamp: 1788624000000
+
+    InternalError:
+      description: 服务内部错误；对外消息不含实现细节，内部原因只进服务端日志。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 50000
+            message: internal server error
+            timestamp: 1788624000000
+
+    UserUpdated:
+      description: 更新成功，返回最新资源。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
