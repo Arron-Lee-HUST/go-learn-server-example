@@ -7,8 +7,10 @@
 *.dll
 *.so
 *.dylib
-server
-server.test
+# 必须用前导斜杠锚定到仓库根：未锚定的 "server" 会同时匹配目录 cmd/server/，
+# 导致整个程序入口被忽略，克隆下来的仓库缺少 main 包、无法编译。
+/server
+/server.test
 
 # ---- 测试与覆盖率 ----
 *.out
@@ -44,5 +46,6 @@ Thumbs.db
 
 # ---- 调试 / 性能分析 ----
 __debug_bin*
-debug
+# 同上，未锚定会忽略任何名为 debug 的源码目录。
+/debug
 *.pprof
