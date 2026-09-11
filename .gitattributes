@@ -1,0 +1,18 @@
+# 统一以 LF 存储并检出，与 .editorconfig 的 end_of_line = lf 保持一致。
+#
+# 本机 Git 在系统级配置了 core.autocrlf=true，克隆时会把所有文本文件转成 CRLF；
+# 而 gofmt 的输出永远使用 LF，于是 gofmt -l 会把全部 Go 文件都判为“未格式化”，
+# 项目自身的质量门禁（scripts/check.ps1、make fmt-check）随之失败。
+# .gitattributes 的优先级高于 core.autocrlf，因此在这里显式固定行尾。
+* text=auto eol=lf
+
+# 二进制文件禁止任何行尾转换，避免内容被破坏。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
