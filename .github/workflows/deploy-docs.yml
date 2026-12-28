@@ -4,6 +4,7 @@ on:
     branches: [feat/go-learning-roadmap]
     paths:
       - 'docs/**'
+      - 'examples/**'
       - 'package.json'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
@@ -20,11 +21,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify Go project and demos
+        run: |
+          go test ./...
+          go vet ./...
+          go run ./examples/01-hello
+          go run ./examples/02-slices-maps
+          go run ./examples/03-concurrency
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
       - name: Install dependencies
         run: npm install
       - name: Build VitePress
