@@ -132,3 +132,31 @@ fmt.Println("NumGC:", stats.NumGC)
 独立编码：构造一个 goroutine 泄漏案例，使用 goroutine profile 找到阻塞位置，修复后再次采集，并写下修复前后的证据。
 
 验收：能解释 G/M/P、work stealing、netpoller、栈堆、逃逸和 GC 可达性；能用编译器输出、benchmark、gctrace 或 profile 验证自己的解释。
+
+## 13. 仓库实验：观察编译器、GC 与运行时
+
+配套程序位于 [examples/08-runtime-lab](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/08-runtime-lab)。
+
+先观察逃逸分析：
+
+```bash
+go build -gcflags="-m=2" ./examples/08-runtime-lab
+```
+
+启动 pprof 管理端点：
+
+```bash
+go run ./examples/08-runtime-lab
+```
+
+另开终端：
+
+```bash
+go tool pprof http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=15
+curl http://127.0.0.1:6060/debug/pprof/goroutine?debug=2
+```
+
+再使用 `GODEBUG=gctrace=1 go run ./examples/08-runtime-lab` 观察 GC 日志。程序默认只监听 loopback 地址，退出时通过 signal context 触发 HTTP Server 优雅关闭。
+
+实验记录至少包含：Go 版本、逃逸分析中的关键行、Heap profile 的 alloc_space/inuse_space 观察、goroutine 数量，以及你对结果的解释。注意：当前程序是观测入口，不会自动制造高负载；需要分析分配热点时，应在独立压测程序或后续负载实验中提供稳定工作负载。
