@@ -41,4 +41,11 @@ func TestListClampsPageSize(t *testing.T) {
 	_,_,err:=s.List(context.Background(),0,1000)
 	if err!=nil {t.Fatal(err)}
 }
-\nfunc TestListRejectsOverflowingOffset(t *testing.T) {\n\ts := NewUserService(newFakeUsers())\n\tmaxInt := int(^uint(0) >> 1)\n\tif _, _, err := s.List(context.Background(), maxInt, 100); !errors.Is(err, ErrInvalidPage) {\n\t\tt.Fatalf("error = %v, want ErrInvalidPage", err)\n\t}\n}\n
+
+func TestListRejectsOverflowingOffset(t *testing.T) {
+	s := NewUserService(newFakeUsers())
+	maxInt := int(^uint(0) >> 1)
+	if _, _, err := s.List(context.Background(), maxInt, 100); !errors.Is(err, ErrInvalidPage) {
+		t.Fatalf("error = %v, want ErrInvalidPage", err)
+	}
+}
