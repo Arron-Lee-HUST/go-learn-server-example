@@ -6,7 +6,7 @@ import (
 
 func clearConfig(t *testing.T) {
 	t.Helper()
-	for _,key:=range []string{"MYSQL_DSN","HTTP_ADDR","HTTP_PORT","HTTP_READ_TIMEOUT","HTTP_WRITE_TIMEOUT","HTTP_IDLE_TIMEOUT","HTTP_SHUTDOWN_TIMEOUT"} { t.Setenv(key,"") }
+	for _,key:=range []string{"MYSQL_DSN","HTTP_ADDR","HTTP_PORT","HTTP_READ_TIMEOUT","HTTP_WRITE_TIMEOUT","HTTP_IDLE_TIMEOUT","HTTP_SHUTDOWN_TIMEOUT","JWT_SECRET","JWT_ISSUER","JWT_AUDIENCE","JWT_TTL"} { t.Setenv(key,"") }
 }
 
 func TestLoadRequiresDSN(t *testing.T) {
@@ -15,7 +15,7 @@ func TestLoadRequiresDSN(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidPort(t *testing.T) {
-	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("HTTP_PORT","70000")
+	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("JWT_SECRET","0123456789abcdef0123456789abcdef"); t.Setenv("HTTP_PORT","70000")
 	if _,err:=Load();err==nil {t.Fatal("expected invalid port")}
 }
 
