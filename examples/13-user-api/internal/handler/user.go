@@ -43,7 +43,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 	if errors.Is(err, service.ErrInvalidUser) { fail(c, http.StatusUnprocessableEntity, "INVALID_USER", "user data is invalid"); return }
 	if errors.Is(err, service.ErrEmailExists) { fail(c, http.StatusConflict, "EMAIL_EXISTS", "email already exists"); return }
 	if err != nil { fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"); return }
-	c.JSON(http.StatusCreated, gin.H{"data":user})
+	c.JSON(http.StatusCreated, gin.H{"data":toUserResponse(user)})
 }
 
 func (h *UserHandler) List(c *gin.Context) {
@@ -56,7 +56,7 @@ func (h *UserHandler) List(c *gin.Context) {
 	if page > int(^uint(0)>>1)/size { fail(c, http.StatusBadRequest, "INVALID_PAGINATION", "requested page is too large"); return }
 	users, total, err := h.users.List(c.Request.Context(), page, size)
 	if err != nil { fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"); return }
-	c.JSON(http.StatusOK, gin.H{"data":users, "page":page, "page_size":size, "total":total})
+	c.JSON(http.StatusOK, gin.H{"data":toUserResponses(users), "page":page, "page_size":size, "total":total})
 }
 
 func (h *UserHandler) Get(c *gin.Context) {
