@@ -125,3 +125,23 @@ RPC 把远程服务调用表示成方法，但网络错误仍然存在。gRPC �
 工程：为客户端增加 context deadline 和有限重试；为写操作设计幂等请求 ID；模拟客户端突然断开，确认服务端能清理连接。
 
 验收：能解释粘包拆包不是 TCP 传输错误，而是应用层消息边界问题；能实现一种 framing；能设置超时、限制消息大小，并说明 WebSocket 与 gRPC 的连接/调用生命周期。
+
+
+## 15. 仓库实验：半包、超时和长度前缀
+
+本课配套代码：[examples/07-network-framing](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/07-network-framing)。
+
+```bash
+go run ./examples/07-network-framing
+go test -v ./examples/07-network-framing/...
+```
+
+请重点阅读 `frame.go` 和 `frame_test.go`：
+
+- `WriteFrame` 将 4 字节 big-endian 长度头与 payload 写出，并处理短写。
+- `ReadFrame` 使用 `io.ReadFull`，不能假定一次 Read 就能读满。
+- 在分配 payload 之前先校验长度上限，防止恶意长度字段触发巨量内存分配。
+- 测试通过 `net.Pipe` 逐字节发送数据，稳定复现碎片化读取，而不是依赖真实网络“碰巧”出现半包。
+- 测试覆盖超长帧、截断 payload 和非法长度上限。
+
+继续挑战：把 `net.Pipe` 换成真实 TCP Listener；对连接设置读写 deadline；再实现客户端 context 超时后关闭连接的逻辑。验收时提交一条成功帧、一条超限帧和一条超时/截断帧的测试证据。
