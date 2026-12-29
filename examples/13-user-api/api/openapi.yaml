@@ -99,7 +99,6 @@ components:
   schemas:
     UserInput:
       type: object
-      additionalProperties: false
       required: [name, email]
       properties:
         name:
