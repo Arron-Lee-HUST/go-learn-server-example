@@ -3,7 +3,6 @@ package mysql
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
 
@@ -12,19 +11,10 @@ import (
 	mysqlDriver "github.com/go-sql-driver/mysql"
 )
 
-//go:embed 001_init.sql
-var migrationFS embed.FS
-
 type UserRepository struct { db *sql.DB }
 
 func NewUserRepository(db *sql.DB) *UserRepository { return &UserRepository{db: db} }
 
-func Migrate(ctx context.Context, db *sql.DB) error {
-	schema, err := migrationFS.ReadFile("001_init.sql")
-	if err != nil { return fmt.Errorf("read migration: %w", err) }
-	if _, err := db.ExecContext(ctx, string(schema)); err != nil { return fmt.Errorf("apply migration: %w", err) }
-	return nil
-}
 
 func (r *UserRepository) Create(ctx context.Context, user domain.User) (domain.User, error) {
 	result, err := r.db.ExecContext(ctx, "INSERT INTO users (name, email) VALUES (?, ?)", user.Name, user.Email)
