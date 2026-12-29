@@ -6,19 +6,32 @@ import (
 	"strings"
 	"strconv"
 	"time"
+	"sync"
 
 	"example.com/user-api/internal/auth"
 	"github.com/gin-gonic/gin"
 )
 
-type AuthHandler struct { service *auth.Service }
-func NewAuthHandler(service *auth.Service)*AuthHandler{return &AuthHandler{service:service}}
+type AuthHandler struct { service *auth.Service; loginLimiter *loginLimiter }
+
+type loginAttempt struct { count int; resetAt time.Time }
+type loginLimiter struct { mu sync.Mutex; attempts map[string]loginAttempt; limit int; window time.Duration }
+func newLoginLimiter(limit int, window time.Duration) *loginLimiter { return &loginLimiter{attempts:map[string]loginAttempt{},limit:limit,window:window} }
+func (l *loginLimiter) allow(key string, now time.Time) bool {
+ l.mu.Lock(); defer l.mu.Unlock()
+ attempt:=l.attempts[key]
+ if now.After(attempt.resetAt) { attempt=loginAttempt{resetAt:now.Add(l.window)} }
+ if attempt.count>=l.limit { l.attempts[key]=attempt; return false }
+ attempt.count++; l.attempts[key]=attempt
+ return true
+}
+func NewAuthHandler(service *auth.Service)*AuthHandler{return &AuthHandler{service:service,loginLimiter:newLoginLimiter(5,time.Minute)}}
 
 type credentialsRequest struct { Name string `json:"name"`; Email string `json:"email"`; Password string `json:"password"` }
 
 func(h *AuthHandler)Register(r *gin.Engine){
 	r.POST("/api/v1/auth/register",h.register)
-	r.POST("/api/v1/auth/login",h.login)
+	r.POST("/api/v1/auth/login",h.loginRateLimit,h.login)
 }
 func(h *AuthHandler)register(c *gin.Context){
 	var req credentialsRequest
@@ -27,6 +40,10 @@ func(h *AuthHandler)register(c *gin.Context){
 	if errors.Is(err,auth.ErrEmailExists){fail(c,http.StatusConflict,"EMAIL_EXISTS","email already exists");return}
 	if errors.Is(err,auth.ErrInvalidRegistration){fail(c,http.StatusUnprocessableEntity,"INVALID_REGISTRATION","registration data is invalid");return}; if err!=nil{fail(c,http.StatusInternalServerError,"INTERNAL_ERROR","internal server error");return}
 	c.JSON(http.StatusCreated,gin.H{"data":user,"access_token":token,"token_type":"Bearer"})
+}
+func(h *AuthHandler)loginRateLimit(c *gin.Context) {
+ if !h.loginLimiter.allow(c.ClientIP(),time.Now()) { c.Header("Retry-After","60"); fail(c,http.StatusTooManyRequests,"RATE_LIMITED","too many login attempts"); c.Abort(); return }
+ c.Next()
 }
 func(h *AuthHandler)login(c *gin.Context){
 	var req credentialsRequest
