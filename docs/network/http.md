@@ -32,7 +32,7 @@ func main() {
 }
 ~~~
 
-运行 go run .，另开终端执行 curl -i http://localhost:8080/hello。然后把 GET 改成 POST，再用 GET 请求，观察路由不匹配的结果。
+运行 go run .，另开终端执行 curl -i `http://localhost:8080/hello`。然后把 GET 改成 POST，再用 GET 请求，观察路由不匹配的结果。
 
 ## 3. Handler、HandlerFunc 与 ServeMux
 Handler 是拥有 ServeHTTP(ResponseWriter, *Request) 方法的接口。HandlerFunc 是适配器，可以把普通函数转成 Handler。ServeMux 根据方法和路径把请求分发给对应 Handler。Go 1.22 起标准路由支持 GET /users/{id} 和 r.PathValue("id")；项目应明确 Go 版本，不能假设旧版本支持这些语法。
