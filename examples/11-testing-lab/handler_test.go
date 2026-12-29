@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestDivideHandler(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{name: "success", target: "/divide?a=10&b=2", wantStatus: http.StatusOK, wantBody: "`result`:5"},
+		{name: "success", target: "/divide?a=10&b=2", wantStatus: http.StatusOK, wantBody: `"result":5`},
 		{name: "invalid query", target: "/divide?a=x&b=2", wantStatus: http.StatusBadRequest},
 		{name: "zero divisor", target: "/divide?a=1&b=0", wantStatus: http.StatusBadRequest},
 	}
@@ -27,7 +28,7 @@ func TestDivideHandler(t *testing.T) {
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%q", rec.Code, tt.wantStatus, rec.Body.String())
 			}
-			if tt.wantBody != "" && !contains(rec.Body.String(), tt.wantBody) {
+			if tt.wantBody != "" && !strings.Contains(rec.Body.String(), tt.wantBody) {
 				t.Fatalf("body = %q, want it to contain %q", rec.Body.String(), tt.wantBody)
 			}
 			if tt.wantStatus == http.StatusOK {
@@ -41,11 +42,4 @@ func TestDivideHandler(t *testing.T) {
 			}
 		})
 	}
-}
-
-func contains(value, fragment string) bool {
-	for i := 0; i+len(fragment) <= len(value); i++ {
-		if value[i:i+len(fragment)] == fragment { return true }
-	}
-	return false
 }
