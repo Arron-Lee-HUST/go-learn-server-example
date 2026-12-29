@@ -251,3 +251,73 @@ func TestCounterConcurrent(t *testing.T) {
 - [ ] 能判断 channel 与锁的选择。
 - [ ] 能识别常见死锁原因。
 - [ ] 能使用 go test -race ./... 并分析报告。
+
+
+## 9. 从数据竞争开始理解 Mutex
+多个 goroutine 同时读写同一个变量，且没有同步关系时，程序存在 data race。下面的计数器是错误示例：
+
+~~~go
+var count int
+var wg sync.WaitGroup
+for i := 0; i < 1000; i++ {
+    wg.Add(1)
+    go func() {
+        defer wg.Done()
+        count++
+    }()
+}
+wg.Wait()
+fmt.Println(count)
+~~~
+
+count++ 不是单条不可分割操作，它包含读取、计算和写回。用 Mutex 保护整个临界区：
+
+~~~go
+var mu sync.Mutex
+var count int
+var wg sync.WaitGroup
+for i := 0; i < 1000; i++ {
+    wg.Add(1)
+    go func() {
+        defer wg.Done()
+        mu.Lock()
+        count++
+        mu.Unlock()
+    }()
+}
+wg.Wait()
+fmt.Println(count)
+~~~
+
+执行 go run -race .，先运行错误版本观察报告，再运行修复版本。race detector 只检查实际执行到的路径，不能证明所有路径都安全。
+
+## 10. RWMutex 何时有意义
+RWMutex 允许多个读者同时持有读锁，但写锁需要独占。它适合读多写少且读操作足够长的场景；若临界区很短，普通 Mutex 可能更简单、更快。不要仅凭“读多”就默认 RWMutex，一定要 benchmark。
+
+## 11. atomic 适合简单状态
+atomic 适合计数器、标志位等简单原子状态，不适合代替复杂对象的互斥保护。多个字段必须保持一致时，通常用 Mutex 把整体状态作为一个临界区。不要把普通变量和 atomic 混合读写。
+
+## 12. Once、Cond 与 WaitGroup 的边界
+- WaitGroup：等待一组任务结束；Add 应在启动 goroutine 前调用。
+- Once：某段初始化逻辑只执行一次；不要把它当成可重置锁。
+- Cond：等待某个条件成立，Wait 必须配合锁，并在循环中重新检查条件。
+- Mutex/RWMutex：保护共享状态。
+- Channel：适合传递任务、结果和完成信号。
+
+不要为了展示知识点在一个小程序里同时使用所有同步原语。
+
+## 13. 独立实验：并发安全计数器
+1. 写一个 Counter 类型，内部保存 int64 和 Mutex。
+2. 实现 Inc、Add 和 Value 方法。
+3. 启动 20 个 goroutine，每个增加 1000 次。
+4. 用 WaitGroup 等待完成，断言最终值为 20000。
+5. 运行 go test -race ./...。
+6. 再实现 atomic 版本，benchmark 两种实现。
+7. 写下锁保护的范围、并发正确性依据和性能差异。
+
+## 14. 死锁与泄漏排查
+死锁常见原因：锁顺序不一致、持锁后等待另一个 goroutine、向无人接收的无缓冲 channel 发送、循环等待。排查时查看所有 goroutine 堆栈，而不是只盯着最后一行日志。
+
+goroutine 泄漏常见原因：生产者继续发送但消费者已退出、worker 永远等不到关闭信号、下游阻塞且没有 context。设计并发流程时，必须明确每个 goroutine 的退出条件、每个 channel 的关闭责任和取消信号如何传播。
+
+验收：能用 race detector 复现并修复 data race；能解释 Mutex、RWMutex、atomic 的选择；能画出任务退出路径，并证明没有 goroutine 永久阻塞。
