@@ -26,7 +26,7 @@ first, ok := First([]string{"go", "rust"})
 numbers, exists := First([]int{10, 20})
 ~~~
 
-编译器通常能从实参推断 T。若推断不了，可显式写 First[MyType](...)。
+编译器通常能从实参推断 T。若推断不了，可显式写出类型参数 `First[MyType]`。
 
 如果函数要比较大小，any 太宽泛，因为任意类型不一定支持 <。可以定义约束：
 
