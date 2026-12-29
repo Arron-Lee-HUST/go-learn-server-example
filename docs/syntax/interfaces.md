@@ -97,3 +97,70 @@ type ReadCloser interface {
 
 ## 验收
 能定义一个小接口，编写两个不同实现，让业务代码只依赖接口；能解释 nil 陷阱，并使用测试替身覆盖成功与失败场景。
+
+## 9. 跟做实验：从具体实现改成接口
+
+先创建一个最小的通知程序。第一版只支持控制台输出：
+
+~~~go
+type ConsoleNotifier struct{}
+
+func (ConsoleNotifier) Send(message string) error {
+    fmt.Println(message)
+    return nil
+}
+
+func Welcome(n ConsoleNotifier, name string) error {
+    return n.Send("欢迎 " + name)
+}
+~~~
+
+运行成功后，思考：如果下一周要接入邮件通知，是否必须修改 Welcome？把 Welcome 的参数改成 Notifier：
+
+~~~go
+func Welcome(n Notifier, name string) error {
+    return n.Send("欢迎 " + name)
+}
+~~~
+
+然后实现 EmailNotifier。只要它实现 Send(string) error，就能传入 Welcome，不需要写 implements。
+
+## 10. 编写 fake 测试依赖
+~~~go
+type FakeNotifier struct {
+    Sent []string
+    Err  error
+}
+
+func (f *FakeNotifier) Send(message string) error {
+    f.Sent = append(f.Sent, message)
+    return f.Err
+}
+
+func TestWelcome(t *testing.T) {
+    fake := &FakeNotifier{}
+    if err := Welcome(fake, "小明"); err != nil {
+        t.Fatal(err)
+    }
+    if len(fake.Sent) != 1 || fake.Sent[0] != "欢迎 小明" {
+        t.Fatalf("unexpected messages: %#v", fake.Sent)
+    }
+}
+~~~
+
+如果测试需要模拟失败，创建 FakeNotifier{Err: errors.New("offline")}，验证 Welcome 会把错误返回。这样不需要真的连接邮件服务器。
+
+## 11. 接口设计检查表
+设计接口前先回答：
+1. 谁是调用方？接口应由需要行为的一方定义。
+2. 调用方真正需要几个方法？越小越容易替换。
+3. 是否有两个以上真实实现，或测试确实需要替身？
+4. 这个接口是否只是把一个结构体的所有方法复制了一遍？
+5. 是否能通过组合现有小接口表达需求？
+
+不要为每个 struct 自动创建同名接口。接口的价值在于隔离变化，不在于增加抽象层数。
+
+## 12. 独立练习与验收
+实现 Storage 接口，方法为 Save(key, value string) error 和 Load(key string) (string, error)。先做 MemoryStorage，再做 FileStorage；Service 只接收 Storage。为 key 不存在、覆盖写入、空 value 和文件读写失败编写测试。
+
+最终把 MemoryStorage 替换为 FileStorage，Service 源码不应发生变化。能够解释为什么这说明依赖被隔离，才算完成本课。
