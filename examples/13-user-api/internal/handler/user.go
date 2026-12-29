@@ -43,6 +43,10 @@ func (h *UserHandler) List(c *gin.Context) {
 	page, errPage := strconv.Atoi(c.DefaultQuery("page", "1"))
 	size, errSize := strconv.Atoi(c.DefaultQuery("page_size", "10"))
 	if errPage != nil || errSize != nil { fail(c, http.StatusBadRequest, "INVALID_PAGINATION", "page and page_size must be integers"); return }
+	if page < 1 { page = 1 }
+	if size < 1 { size = 10 }
+	if size > 100 { size = 100 }
+	if page > int(^uint(0)>>1)/size { fail(c, http.StatusBadRequest, "INVALID_PAGINATION", "requested page is too large"); return }
 	users, total, err := h.users.List(c.Request.Context(), page, size)
 	if err != nil { fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"); return }
 	c.JSON(http.StatusOK, gin.H{"data":users, "page":page, "page_size":size, "total":total})
