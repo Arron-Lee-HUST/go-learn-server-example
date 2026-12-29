@@ -62,4 +62,6 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 
 	cancelled,cancel:=context.WithCancel(context.Background()); cancel()
 	if _,err:=repo.GetByID(cancelled,created.ID);!errors.Is(err,context.Canceled) {t.Fatalf("cancelled query error=%v",err)}
+	if err:=db.Close();err!=nil{t.Fatal(err)}
+	if _,err:=repo.GetByID(context.Background(),created.ID);err==nil{t.Fatal("expected database-closed failure")}
 }
