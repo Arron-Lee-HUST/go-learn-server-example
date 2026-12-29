@@ -13,7 +13,7 @@ import (
 var (
 	ErrInvalidUser = errors.New("invalid user")
 	ErrNotFound    = errors.New("user not found")
-	ErrEmailExists = errors.New("email already exists")
+	ErrEmailExists = errors.New("email already exists")\n\tErrInvalidPage = errors.New("pagination offset is too large")
 )
 
 type UserRepository interface {
