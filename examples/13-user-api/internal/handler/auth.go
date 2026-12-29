@@ -22,6 +22,10 @@ func (l *loginLimiter) allow(key string, now time.Time) bool {
  attempt:=l.attempts[key]
  if now.After(attempt.resetAt) { attempt=loginAttempt{resetAt:now.Add(l.window)} }
  if attempt.count>=l.limit { l.attempts[key]=attempt; return false }
+ if _, exists := l.attempts[key]; !exists && len(l.attempts) >= 10000 {
+  for candidate, value := range l.attempts { if now.After(value.resetAt) { delete(l.attempts,candidate) } }
+  if len(l.attempts) >= 10000 { return false }
+ }
  attempt.count++; l.attempts[key]=attempt
  return true
 }
