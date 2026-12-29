@@ -13,7 +13,8 @@ import (
 var (
 	ErrInvalidUser = errors.New("invalid user")
 	ErrNotFound    = errors.New("user not found")
-	ErrEmailExists = errors.New("email already exists")\n\tErrInvalidPage = errors.New("pagination offset is too large")
+	ErrEmailExists = errors.New("email already exists")
+	ErrInvalidPage = errors.New("pagination offset is too large")
 )
 
 type UserRepository interface {
@@ -51,6 +52,7 @@ func (s *UserService) List(ctx context.Context, page, pageSize int) ([]domain.Us
 	if page < 1 { page = 1 }
 	if pageSize < 1 { pageSize = 10 }
 	if pageSize > 100 { pageSize = 100 }
+	if page > int(^uint(0)>>1)/pageSize { return nil, 0, ErrInvalidPage }
 	users, total, err := s.repo.List(ctx, page, pageSize)
 	if err != nil { return nil, 0, fmt.Errorf("list users: %w", err) }
 	return users, total, nil
