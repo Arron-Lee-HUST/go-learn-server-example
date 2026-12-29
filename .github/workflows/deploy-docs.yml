@@ -18,6 +18,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: user_api_test
+          MYSQL_USER: user_api
+          MYSQL_PASSWORD: ci-user-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-root-password"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,6 +66,13 @@ jobs:
           go test -race ./examples/11-testing-lab/...
           go test ./examples/12-worker-pool/...
           go test -race ./examples/12-worker-pool/...
+          cd examples/13-user-api
+          go mod tidy
+          go test ./...
+          go test -race ./...
+          go vet ./...
+          MYSQL_TEST_DSN='user_api:ci-user-password@tcp(127.0.0.1:3306)/user_api_test?parseTime=true&charset=utf8mb4' go test ./internal/repository/mysql -run Integration -count=1
+          cd ../..
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
