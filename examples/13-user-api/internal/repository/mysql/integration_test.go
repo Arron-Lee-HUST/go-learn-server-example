@@ -23,6 +23,16 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	if err:=db.PingContext(ctx);err!=nil{t.Fatal(err)}
 	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}
 	if err:=Migrate(ctx,db);err!=nil{t.Fatalf("migration should be repeatable: %v",err)}
+
+	var applied int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&applied); err != nil { t.Fatal(err) }
+	if applied != 2 { t.Fatalf("applied migrations=%d want 2", applied) }
+	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback latest migration: %v", err) }
+	var columnCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'password_hash'`).Scan(&columnCount); err != nil { t.Fatal(err) }
+	if columnCount != 0 { t.Fatal("password_hash should be removed by rollback") }
+	if err := Migrate(ctx, db); err != nil { t.Fatalf("reapply rolled-back migration: %v", err) }
 	repo:=NewUserRepository(db)
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
 	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
