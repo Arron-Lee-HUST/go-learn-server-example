@@ -10,7 +10,7 @@ import (
 	"example.com/user-api/internal/domain"
 )
 
-var ErrEmailExists = errors.New("email already exists")
+var (\n ErrEmailExists = errors.New("email already exists")\n ErrInvalidRegistration = errors.New("invalid registration")\n)
 
 type Account struct { ID int64; Name, Email, PasswordHash string }
 
@@ -25,8 +25,8 @@ func NewService(repo AccountRepository,tokens *TokenManager)*Service{return &Ser
 
 func(s *Service)Register(ctx context.Context,name,email,password string)(domain.User,string,error){
 	name=strings.TrimSpace(name);email=strings.ToLower(strings.TrimSpace(email))
-	if len([]rune(name))<2 || len([]rune(name))>50 || len(email)>254 {return domain.User{},"",errors.New("invalid registration")}
-	address,err:=mail.ParseAddress(email);if err!=nil || address.Address!=email{return domain.User{},"",errors.New("invalid registration")}
+	if len([]rune(name))<2 || len([]rune(name))>50 || len(email)>254 {return domain.User{},"",ErrInvalidRegistration}
+	address,err:=mail.ParseAddress(email);if err!=nil || address.Address!=email{return domain.User{},"",ErrInvalidRegistration}
 	hash,err:=HashPassword(password);if err!=nil{return domain.User{},"",err}
 	user,err:=s.repo.CreateAccount(ctx,name,email,hash)
 	if errors.Is(err,ErrEmailExists){return domain.User{},"",ErrEmailExists}
