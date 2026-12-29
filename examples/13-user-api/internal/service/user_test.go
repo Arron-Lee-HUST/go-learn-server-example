@@ -27,6 +27,15 @@ func TestCreateRejectsInvalidData(t *testing.T) {
 	_,err:=s.Create(context.Background(),"A","not-an-email")
 	if !errors.Is(err,ErrInvalidUser){t.Fatalf("error = %v",err)}
 }
+func TestCreateRejectsMalformedEmail(t *testing.T) {
+	s := NewUserService(newFakeUsers())
+	for _, email := range []string{"missing-at", "a@", "@example.com", "Alice <alice@example.com>"} {
+		if _, err := s.Create(context.Background(), "Alice", email); !errors.Is(err, ErrInvalidUser) {
+			t.Errorf("email %q error = %v, want ErrInvalidUser", email, err)
+		}
+	}
+}
+
 func TestListClampsPageSize(t *testing.T) {
 	s:=NewUserService(newFakeUsers())
 	_,_,err:=s.List(context.Background(),0,1000)
