@@ -27,13 +27,14 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 
 	var applied int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&applied); err != nil { t.Fatal(err) }
-	if applied != 2 { t.Fatalf("applied migrations=%d want 2", applied) }
-	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback latest migration: %v", err) }
+	if applied != 3 { t.Fatalf("applied migrations=%d want 3", applied) }
+	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback account event migration: %v", err) }
+	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback password migration: %v", err) }
 	var columnCount int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
 		WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'password_hash'`).Scan(&columnCount); err != nil { t.Fatal(err) }
 	if columnCount != 0 { t.Fatal("password_hash should be removed by rollback") }
-	if err := Migrate(ctx, db); err != nil { t.Fatalf("reapply rolled-back migration: %v", err) }
+	if err := Migrate(ctx, db); err != nil { t.Fatalf("reapply rolled-back migrations: %v", err) }
 	repo:=NewUserRepository(db)
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
 	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
@@ -41,6 +42,9 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	defer db.ExecContext(context.Background(),"DELETE FROM users WHERE id = ?",created.ID)
 	got,err:=repo.GetByID(ctx,created.ID);if err!=nil{t.Fatal(err)}
 	if got.Email!=email{t.Fatalf("email=%q want %q",got.Email,email)}
+	var events int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM account_events WHERE user_id=?",created.ID).Scan(&events);err!=nil{t.Fatal(err)}
+	if events!=1{t.Fatalf("account event count=%d want 1",events)}
 	if _,err:=repo.Create(ctx,domain.User{Name:"Duplicate",Email:email});!errors.Is(err,service.ErrEmailExists){t.Fatalf("duplicate error=%v",err)}
 	if err:=repo.Delete(ctx,created.ID);err!=nil{t.Fatal(err)}
 	if _,err:=repo.GetByID(ctx,created.ID);err!=service.ErrNotFound{t.Fatalf("missing error=%v",err)}
