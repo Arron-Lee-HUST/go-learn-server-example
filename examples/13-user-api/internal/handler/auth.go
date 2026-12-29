@@ -50,8 +50,8 @@ func AuthRequired(tokens *auth.TokenManager)gin.HandlerFunc{
 }
 
 func requireOwner(c *gin.Context)bool{
-	actor,ok:=c.Get("user_id");if !ok{fail(c,http.StatusUnauthorized,"UNAUTHENTICATED","authentication required");return false}
+	actor,ok:=c.Get("user_id");actorID,typeOK:=actor.(int64);if !ok || !typeOK{fail(c,http.StatusUnauthorized,"UNAUTHENTICATED","authentication required");return false}
 	owner,err:=strconv.ParseInt(c.Param("id"),10,64)
-	if err!=nil || owner<=0 || owner!=actor.(int64){fail(c,http.StatusNotFound,"USER_NOT_FOUND","user not found");return false}
+	if err!=nil || owner<=0 || owner!=actorID{fail(c,http.StatusNotFound,"USER_NOT_FOUND","user not found");return false}
 	return true
 }
