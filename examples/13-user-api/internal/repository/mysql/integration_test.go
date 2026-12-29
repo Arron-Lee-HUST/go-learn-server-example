@@ -2,7 +2,8 @@ package mysql
 
 import (
 	"context"
-	"database/sql"\n\t"errors"
+	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -20,7 +21,8 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	defer db.Close()
 	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
 	if err:=db.PingContext(ctx);err!=nil{t.Fatal(err)}
-	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}\n\tif err:=Migrate(ctx,db);err!=nil{t.Fatalf("migration should be repeatable: %v",err)}
+	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}
+	if err:=Migrate(ctx,db);err!=nil{t.Fatalf("migration should be repeatable: %v",err)}
 	repo:=NewUserRepository(db)
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
 	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
