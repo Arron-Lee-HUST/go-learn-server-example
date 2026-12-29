@@ -23,6 +23,10 @@ services:
     environment:
       MYSQL_DSN: user_api:local-user-password@tcp(mysql:3306)/user_api?parseTime=true&charset=utf8mb4
       HTTP_ADDR: :8080
+      JWT_SECRET: local-only-compose-secret-change-this-32-bytes
+      JWT_ISSUER: user-api
+      JWT_AUDIENCE: user-api-client
+      JWT_TTL: 15m
     ports:
       - "8080:8080"
     restart: unless-stopped
