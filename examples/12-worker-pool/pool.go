@@ -8,6 +8,7 @@ import (
 )
 
 var ErrNegativeInput = errors.New("input must not be negative")
+var ErrOverflow = errors.New("square overflows int")
 
 type job struct {
 	index int
@@ -57,6 +58,15 @@ func SquareAll(parent context.Context, values []int, workers int) ([]int, error)
 				if item.value < 0 {
 					select {
 					case results <- result{index: item.index, err: fmt.Errorf("%w: %d", ErrNegativeInput, item.value)}:
+					case <-ctx.Done():
+					}
+					cancel()
+					return
+				}
+				maxInt := int(^uint(0) >> 1)
+				if item.value != 0 && item.value > maxInt/item.value {
+					select {
+					case results <- result{index: item.index, err: fmt.Errorf("%w: %d", ErrOverflow, item.value)}:
 					case <-ctx.Done():
 					}
 					cancel()
