@@ -74,7 +74,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 { fail(c, http.StatusBadRequest, "INVALID_ID", "id must be a positive integer"); return }
 	var req userRequest
-	if err := c.ShouldBindJSON(&req); err != nil { fail(c, http.StatusBadRequest, "INVALID_REQUEST", "name and email are required"); return }
+	if err := c.ShouldBindJSON(&req); err != nil { bindError(c, err); return }
 	user, err := h.users.Update(c.Request.Context(), id, req.Name, req.Email)
 	if errors.Is(err, service.ErrInvalidUser) { fail(c, http.StatusUnprocessableEntity, "INVALID_USER", "user data is invalid"); return }
 	if errors.Is(err, service.ErrNotFound) { fail(c, http.StatusNotFound, "USER_NOT_FOUND", "user not found"); return }
