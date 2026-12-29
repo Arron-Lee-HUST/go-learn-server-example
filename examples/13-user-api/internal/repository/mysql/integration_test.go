@@ -36,6 +36,18 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	if columnCount != 0 { t.Fatal("password_hash should be removed by rollback") }
 	if err := Migrate(ctx, db); err != nil { t.Fatalf("reapply rolled-back migrations: %v", err) }
 	repo:=NewUserRepository(db)
+
+	// Force the audit insert to fail after the user INSERT; the transaction
+	// must roll back the earlier user row as well.
+	triggerSQL := "CREATE TRIGGER test_reject_account_event BEFORE INSERT ON account_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced audit failure'"
+	if _,err:=db.ExecContext(ctx,triggerSQL);err!=nil{t.Fatalf("create failure trigger: %v",err)}
+	rollbackEmail:=fmt.Sprintf("rollback-%d@example.com",time.Now().UnixNano())
+	if _,err:=repo.CreateAccount(ctx,"Rollback",rollbackEmail,"test-hash");err==nil{t.Fatal("expected audit insert failure")}
+	if _,err:=db.ExecContext(ctx,"DROP TRIGGER test_reject_account_event");err!=nil{t.Fatalf("drop failure trigger: %v",err)}
+	var rolledBack int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM users WHERE email=?",rollbackEmail).Scan(&rolledBack);err!=nil{t.Fatal(err)}
+	if rolledBack!=0{t.Fatalf("user row survived failed audit insert: count=%d",rolledBack)}
+
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
 	created,err:=repo.CreateAccount(ctx,"Integration",email,"test-bcrypt-hash")
 	if err!=nil{t.Fatal(err)}
