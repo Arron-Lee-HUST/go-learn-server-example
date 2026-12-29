@@ -3,6 +3,7 @@ package testinglab
 import (
 	"errors"
 	"fmt"
+	"strconv"
 )
 
 var ErrDivideByZero = errors.New("division by zero")
@@ -21,8 +22,8 @@ func (Calculator) Divide(a, b int) (int, error) {
 
 // ParsePositiveID parses an ID and rejects zero and negative values.
 func ParsePositiveID(raw string) (int, error) {
-	var id int
-	if _, err := fmt.Sscan(raw, &id); err != nil {
+	id, err := strconv.Atoi(raw)
+	if err != nil {
 		return 0, fmt.Errorf("parse ID %q: %w", raw, err)
 	}
 	if id <= 0 {
