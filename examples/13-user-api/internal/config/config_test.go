@@ -20,12 +20,12 @@ func TestLoadRejectsInvalidPort(t *testing.T) {
 }
 
 func TestLoadRejectsNonPositiveTimeout(t *testing.T) {
-	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("HTTP_READ_TIMEOUT","0s")
+	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("JWT_SECRET","0123456789abcdef0123456789abcdef"); t.Setenv("HTTP_READ_TIMEOUT","0s")
 	if _,err:=Load();err==nil {t.Fatal("expected non-positive timeout rejection")}
 }
 
 func TestLoadAcceptsValidConfig(t *testing.T) {
-	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("HTTP_PORT","9090")
+	clearConfig(t); t.Setenv("MYSQL_DSN","user:pass@tcp(localhost:3306)/db"); t.Setenv("JWT_SECRET","0123456789abcdef0123456789abcdef"); t.Setenv("HTTP_PORT","9090")
 	cfg,err:=Load();if err!=nil {t.Fatal(err)}
 	if cfg.Addr!=":9090" {t.Fatalf("addr=%q",cfg.Addr)}
 }
