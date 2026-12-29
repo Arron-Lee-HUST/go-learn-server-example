@@ -56,3 +56,16 @@ go test ./examples/10-struct-account/...
 ```
 
 这两个示例分别对应[函数与包课程](/beginner/03-functions-packages)和[结构体与方法课程](/syntax/struct-methods)。请先阅读课程，再运行代码；不要只把示例当成答案。
+
+
+## 测试工程实验
+
+```bash
+# 表驱动测试、httptest、Fuzz 与 Benchmark
+go test ./examples/11-testing-lab/...
+go test -race ./examples/11-testing-lab/...
+go test -run '^$' -bench . -benchmem ./examples/11-testing-lab/...
+go test -fuzz FuzzParsePositiveID -fuzztime 10s ./examples/11-testing-lab
+```
+
+对应课程：[测试与工程质量](/standard-library/testing)。请尝试增加新的 Handler 失败路径，并通过 fake 依赖验证错误不会泄漏到 HTTP 响应。
