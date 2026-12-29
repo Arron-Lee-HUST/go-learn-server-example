@@ -37,7 +37,7 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	if err := Migrate(ctx, db); err != nil { t.Fatalf("reapply rolled-back migrations: %v", err) }
 	repo:=NewUserRepository(db)
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
-	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
+	created,err:=repo.CreateAccount(ctx,"Integration",email,"test-bcrypt-hash")
 	if err!=nil{t.Fatal(err)}
 	defer db.ExecContext(context.Background(),"DELETE FROM users WHERE id = ?",created.ID)
 	got,err:=repo.GetByID(ctx,created.ID);if err!=nil{t.Fatal(err)}
