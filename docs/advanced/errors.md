@@ -169,3 +169,60 @@ recover 只有在 deferred 函数中调用才有效，并且只能恢复当前 g
 独立编码：实现配置加载器及表驱动测试，并让一个 HTTP Handler 将 ErrNotFound 映射为 404、ErrConflict 映射为 409。
 
 验收：能解释 error 接口、错误链、Is/As、defer 求值时机、panic 与 error 的边界；能从零写出上述配置加载器并测试全部失败路径。
+
+---
+
+## 9. 用错误链把故障原因逐层传递
+
+假设文件读取失败，底层得到 `os.ErrNotExist`。配置加载器希望增加“读取配置文件”上下文，但又不应该丢掉底层错误类型：
+
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+    return Config{}, fmt.Errorf("read config %q: %w", path, err)
+}
+```
+
+调用方可以使用：
+
+```go
+if errors.Is(err, os.ErrNotExist) {
+    // 文件不存在：提示用户创建配置
+}
+```
+
+`%w` 会把原始错误放进错误链；`%v` 只格式化文本，不保留可供 Is/As 检查的包装关系。错误链的价值是同时保留“发生在哪一层”和“底层到底是什么”。
+
+## 10. Is 与 As 的选择
+
+- `errors.Is(err, target)`：判断错误链中是否包含某个已知错误值。
+- `errors.As(err, &target)`：判断错误链中是否存在某种错误类型，并取出该值。
+
+业务层可以定义稳定的哨兵错误，例如 `ErrNotFound`、`ErrConflict`；需要附带字段、资源 ID 或校验详情时，定义具体错误类型并实现 Error 方法。
+
+不要让 HTTP 状态码渗入领域包。领域层只表达“未找到”或“冲突”，HTTP Handler 再把它们映射为 404/409。
+
+## 11. 错误处理与资源生命周期
+
+`defer` 常用于资源释放，但必须在资源创建成功后再注册：
+
+```go
+file, err := os.Open(path)
+if err != nil {
+    return err
+}
+defer file.Close()
+```
+
+不要写成先 defer 再检查 err，否则 file 可能为 nil。也不要在每一层都打印同一错误：通常在错误最终被处理的位置记录一次日志，在中间层用 `%w` 增加上下文并返回。
+
+## 12. 可运行练习与验收
+
+使用 [calculator 实验](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/09-functions-packages)观察哨兵错误：
+
+```bash
+go test ./examples/09-functions-packages/...
+go run ./examples/09-functions-packages/cmd/demo div 10 0
+```
+
+扩展任务：实现配置加载器，覆盖文件不存在、空文件、JSON 格式错误、必填字段缺失和端口越界。每一层增加上下文，最终由命令行入口决定错误展示和退出码。验收必须使用 `errors.Is` / `errors.As`，不能通过字符串相等判断错误类型。
