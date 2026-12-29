@@ -23,7 +23,7 @@ func run(args []string) error {
         return errors.New("用法: task [-file path] add <标题> | list | done <ID> | delete <ID>")
     }
 
-    store := storage.JSONStore{Path: *filePath}
+    var store storage.Store = storage.JSONStore{Path: *filePath}
     initial, err := store.Load()
     if err != nil {
         return err
