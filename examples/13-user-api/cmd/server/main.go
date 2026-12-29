@@ -37,6 +37,9 @@ func main() {
 	if err := db.PingContext(startupCtx); err != nil { log.Fatalf("connect MySQL: %v", err) }
 	if err := mysqlrepo.Migrate(startupCtx, db); err != nil { log.Fatalf("migrate database: %v", err) }
 
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	router := gin.New()
+	router.Use(handler.RequestID(), handler.AccessLog(logger), handler.MaxBodyBytes(1<<20), gin.Recovery())
 	repository := mysqlrepo.NewUserRepository(db)
 	tokens, err := auth.NewTokenManager([]byte(cfg.JWTSecret), cfg.JWTIssuer, cfg.JWTAudience, cfg.JWTTTL)
 	if err != nil { log.Fatalf("configure JWT: %v", err) }
@@ -44,9 +47,6 @@ func main() {
 	handler.NewAuthHandler(authService).Register(router)
 	userService := service.NewUserService(repository)
 	userHandler := handler.NewUserHandler(userService, tokens)
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	router := gin.New()
-	router.Use(handler.RequestID(), handler.AccessLog(logger), handler.MaxBodyBytes(1<<20), gin.Recovery())
 	router.GET("/health/live", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status":"alive"}) })
 	router.GET("/health/ready", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
