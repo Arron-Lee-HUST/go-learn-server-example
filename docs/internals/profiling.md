@@ -49,3 +49,52 @@ go tool trace 展示 goroutine 调度、网络阻塞、系统调用和 GC 等事
 7. 比较耗时、分配和代码复杂度，记录结论。
 
 验收：提交优化前后数据、profile 证据和变更说明；解释 CPU profile 与 trace 的区别、alloc_space 与 inuse_space 的区别，并说明为什么“看起来更快”的代码必须经过测量验证。
+
+## 9. 第一个 pprof HTTP 端点
+在本地诊断程序中导入 net/http/pprof，并启动独立管理端口。不要把未经保护的 pprof 暴露到公网：
+
+~~~go
+import (
+    "log"
+    "net/http"
+    _ "net/http/pprof"
+)
+
+func main() {
+    go func() {
+        log.Println(http.ListenAndServe("127.0.0.1:6060", nil))
+    }()
+    runWorkload()
+}
+~~~
+
+运行后可使用 go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=30 采集 CPU profile；heap、goroutine 等 profile 也可从对应端点获取。生产环境应绑定内网或独立管理网，并加访问控制。
+
+## 10. 用 benchmark 采集文件
+~~~bash
+go test -bench=BuildReport -benchmem -cpuprofile cpu.out
+go tool pprof cpu.out
+~~~
+
+在 pprof 交互界面中：
+- top：查看累计采样热点。
+- list FunctionName：查看函数源码附近的热点行。
+- web：生成调用图（需要本机图形工具支持）。
+- 累计时间和自身时间不同，不能只看函数名排序。
+
+## 11. Heap profile 的两个重要视角
+alloc_space 关注采样周期内累计分配了多少内存；inuse_space 关注采样时仍保留多少内存。前者高可能代表分配频繁，后者高可能代表对象长期存活。两者都需要结合业务流量和采样时机解释。
+
+## 12. Trace 与 pprof 的区别
+pprof 更适合回答“CPU 花在哪里”“哪些对象占内存”；trace 更适合回答“goroutine 为什么等待”“调度和阻塞发生在什么时间”。可用 go test -trace trace.out，再运行 go tool trace trace.out 查看时间线。
+
+## 13. 优化报告模板
+每次性能优化必须记录：
+1. 目标指标和当前基线。
+2. 机器、Go 版本、输入规模和并发数。
+3. 使用的 profile 类型和关键证据。
+4. 优化假设及实际代码改动。
+5. 优化后重复测量结果。
+6. 正确性测试、race detector 和可维护性影响。
+
+验收：能独立采集 CPU 和 heap profile，解释 top/list 的信息，区分 alloc_space 与 inuse_space，使用 trace 定位阻塞，并提交一份有证据的优化报告。
