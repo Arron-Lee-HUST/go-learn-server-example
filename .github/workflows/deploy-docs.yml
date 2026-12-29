@@ -33,6 +33,8 @@ jobs:
           go run ./examples/01-hello
           go run ./examples/02-slices-maps
           go run ./examples/03-concurrency
+          go run ./examples/04-task-manager add "CI demo task"
+          go run ./examples/04-task-manager list
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
