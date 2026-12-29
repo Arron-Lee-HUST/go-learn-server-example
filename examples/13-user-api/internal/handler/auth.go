@@ -25,14 +25,14 @@ func(h *AuthHandler)register(c *gin.Context){
 	if err:=c.ShouldBindJSON(&req);err!=nil{bindError(c,err);return}
 	user,token,err:=h.service.Register(c.Request.Context(),req.Name,req.Email,req.Password)
 	if errors.Is(err,auth.ErrEmailExists){fail(c,http.StatusConflict,"EMAIL_EXISTS","email already exists");return}
-	if err!=nil{fail(c,http.StatusUnprocessableEntity,"INVALID_REGISTRATION","registration data is invalid");return}
+	if errors.Is(err,auth.ErrInvalidRegistration){fail(c,http.StatusUnprocessableEntity,"INVALID_REGISTRATION","registration data is invalid");return}; if err!=nil{fail(c,http.StatusInternalServerError,"INTERNAL_ERROR","internal server error");return}
 	c.JSON(http.StatusCreated,gin.H{"data":user,"access_token":token,"token_type":"Bearer"})
 }
 func(h *AuthHandler)login(c *gin.Context){
 	var req credentialsRequest
 	if err:=c.ShouldBindJSON(&req);err!=nil{bindError(c,err);return}
 	user,token,err:=h.service.Login(c.Request.Context(),req.Email,req.Password)
-	if err!=nil{fail(c,http.StatusUnauthorized,"INVALID_CREDENTIALS","email or password is incorrect");return}
+	if errors.Is(err,auth.ErrInvalidCredentials){fail(c,http.StatusUnauthorized,"INVALID_CREDENTIALS","email or password is incorrect");return}; if err!=nil{fail(c,http.StatusInternalServerError,"INTERNAL_ERROR","internal server error");return}
 	c.JSON(http.StatusOK,gin.H{"data":user,"access_token":token,"token_type":"Bearer"})
 }
 
