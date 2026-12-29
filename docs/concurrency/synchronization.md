@@ -321,3 +321,56 @@ atomic 适合计数器、标志位等简单原子状态，不适合代替复杂�
 goroutine 泄漏常见原因：生产者继续发送但消费者已退出、worker 永远等不到关闭信号、下游阻塞且没有 context。设计并发流程时，必须明确每个 goroutine 的退出条件、每个 channel 的关闭责任和取消信号如何传播。
 
 验收：能用 race detector 复现并修复 data race；能解释 Mutex、RWMutex、atomic 的选择；能画出任务退出路径，并证明没有 goroutine 永久阻塞。
+
+
+---
+
+## 15. 先定义共享状态，再决定同步原语
+
+同步原语是为共享状态服务的。写代码前先写出不变量：
+
+- 哪些 goroutine 可以读取状态？
+- 哪些 goroutine 可以修改状态？
+- 哪些字段必须作为一个整体保持一致？
+- 谁负责关闭 channel？
+- 谁负责等待所有 worker 退出？
+
+若多个 map 需要同步更新，它们应由同一把锁保护，或者由单一 goroutine 独占管理。仅保护单个 map 操作，不能保证跨多个字段的业务不变量。
+
+## 16. 锁的临界区与死锁顺序
+
+临界区应尽量短，但不能为了缩短锁时间把一致性检查移出锁外。典型错误是：
+
+1. goroutine A 在锁外检查邮箱不存在。
+2. goroutine B 也检查到邮箱不存在。
+3. A 插入邮箱。
+4. B 也插入相同邮箱。
+
+检查唯一性和写入必须在同一把写锁或数据库唯一约束的保护下完成。
+
+多个锁同时使用时，必须固定获取顺序。例如所有代码都先锁账户 ID 较小者，再锁 ID 较大者。若一个路径先锁 A 再锁 B，另一个路径先锁 B 再锁 A，就可能形成循环等待。
+
+## 17. 用实验结果证明并发安全
+
+运行：
+
+```bash
+go test -race ./examples/06-concurrency-lab/...
+go run -race ./examples/06-concurrency-lab -mode race
+go run ./examples/06-concurrency-lab -mode deadlock
+```
+
+请保存 race detector 的冲突栈和 deadlock 的 goroutine 堆栈。然后修复数据竞争，再运行安全测试。故意失败实验不属于常规 CI 的通过条件。
+
+## 18. 并发设计的退出清单
+
+每次创建 goroutine 前，逐项回答：
+
+- 它在什么条件下正常结束？
+- 它在什么条件下取消？
+- 它阻塞在 channel/锁/网络读写时，如何被唤醒？
+- 谁负责等待它退出？
+- 如果它失败，错误传给谁？
+- 如果消费者退出，生产者如何停止发送？
+
+如果其中一项没有答案，就还没有完成并发设计。验收时提交 goroutine 生命周期图，并使用 race detector、超时测试或 goroutine profile 证明退出路径。
