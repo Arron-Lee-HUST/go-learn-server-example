@@ -10,7 +10,10 @@ import (
 	"example.com/user-api/internal/domain"
 )
 
-var (\n ErrEmailExists = errors.New("email already exists")\n ErrInvalidRegistration = errors.New("invalid registration")\n)
+var (
+ ErrEmailExists = errors.New("email already exists")
+ ErrInvalidRegistration = errors.New("invalid registration")
+)
 
 type Account struct { ID int64; Name, Email, PasswordHash string }
 
