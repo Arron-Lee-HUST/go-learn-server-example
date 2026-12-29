@@ -10,13 +10,14 @@ import (
 
 type Config struct {
 	Addr, DSN, JWTSecret, JWTIssuer, JWTAudience string
+	AutoMigrate bool
 	ReadTimeout, WriteTimeout, IdleTimeout, ShutdownTimeout, JWTTTL time.Duration
 }
 
 func Load() (Config,error) {
 	cfg:=Config{
 		Addr:env("HTTP_ADDR",":8080"), DSN:os.Getenv("MYSQL_DSN"),
-		JWTSecret:os.Getenv("JWT_SECRET"), JWTIssuer:env("JWT_ISSUER","user-api"),
+		JWTSecret:os.Getenv("JWT_SECRET"), JWTIssuer:env("JWT_ISSUER","user-api"), AutoMigrate:env("AUTO_MIGRATE","true")!="false",
 		JWTAudience:env("JWT_AUDIENCE","user-api-client"),
 		ReadTimeout:5*time.Second, WriteTimeout:10*time.Second, IdleTimeout:60*time.Second,
 		ShutdownTimeout:10*time.Second, JWTTTL:15*time.Minute,
