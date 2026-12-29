@@ -1,7 +1,6 @@
 package storage
 
 import (
-    "errors"
     "os"
     "path/filepath"
     "testing"
@@ -46,11 +45,9 @@ func TestLoadInvalidJSONReturnsError(t *testing.T) {
     }
 }
 
-func TestSaveDoesNotCreateEmptyPath(t *testing.T) {
+func TestSaveRejectsEmptyPath(t *testing.T) {
     store := JSONStore{}
     if err := store.Save(nil); err == nil {
         t.Fatal("want error for empty path")
-    } else if errors.Is(err, os.ErrInvalid) {
-        t.Log("platform reported invalid path")
     }
 }
