@@ -116,8 +116,13 @@ go test ./internal/repository/mysql -run Integration -count=1
 - internal/service：业务规则和 Repository 接口。
 - internal/handler：Gin HTTP 适配和错误映射。
 - internal/repository/mysql：SQL 实现与迁移。
-- migrations：数据库结构版本（当前初始化 SQL 嵌入 MySQL Repository 包）。
+- internal/repository/mysql/001_init.sql：初始化数据库结构，并通过 go:embed 编译进程序。
+- api/openapi.yaml：HTTP API 契约，供前后端联调与接口评审。
 
-## 7. 当前边界与下一步
+## 7. API 契约
+
+接口定义见 [api/openapi.yaml](./api/openapi.yaml)。修改路由、参数或响应时，应同步更新 OpenAPI，并为新增行为补充 Handler 与集成测试。
+
+## 8. 当前边界与下一步
 
 这是教学用的第一版 CRUD 服务，不包含用户认证、授权、密码、Redis、分布式事务和生产级迁移版本管理。后续练习应先增加 repository/service/handler 的失败路径测试，再逐步实现认证授权、可观测性和版本化迁移。不要把“能启动”误认为“已达到生产安全标准”。
