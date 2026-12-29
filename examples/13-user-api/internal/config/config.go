@@ -1,0 +1,29 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct { Addr, DSN string; ReadTimeout, WriteTimeout, IdleTimeout, ShutdownTimeout time.Duration }
+
+func Load() (Config, error) {
+	cfg := Config{
+		Addr: env("HTTP_ADDR", ":8080"),
+		DSN: os.Getenv("MYSQL_DSN"),
+		ReadTimeout: 5*time.Second,
+		WriteTimeout: 10*time.Second,
+		IdleTimeout: 60*time.Second,
+		ShutdownTimeout: 10*time.Second,
+	}
+	if cfg.DSN == "" { return Config{}, errors.New("MYSQL_DSN is required") }
+	if raw := os.Getenv("HTTP_READ_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.ReadTimeout=d }
+	if raw := os.Getenv("HTTP_WRITE_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.WriteTimeout=d }
+	if raw := os.Getenv("HTTP_IDLE_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.IdleTimeout=d }
+	if raw := os.Getenv("HTTP_SHUTDOWN_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.ShutdownTimeout=d }
+	if raw := os.Getenv("HTTP_PORT"); raw != "" { port, err := strconv.Atoi(raw); if err != nil || port < 1 || port > 65535 { return Config{}, errors.New("HTTP_PORT must be between 1 and 65535") }; cfg.Addr = ":"+raw }
+	return cfg, nil
+}
+func env(key, fallback string) string { if value := os.Getenv(key); value != "" { return value }; return fallback }
