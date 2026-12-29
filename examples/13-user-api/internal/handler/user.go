@@ -2,7 +2,6 @@ package handler
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -24,7 +23,7 @@ func fail(c *gin.Context, status int, code, message string) { c.JSON(status, err
 func bindError(c *gin.Context, err error) {
  var maxErr *http.MaxBytesError
  if errors.As(err, &maxErr) { fail(c, http.StatusRequestEntityTooLarge, "BODY_TOO_LARGE", "request body exceeds 1 MiB"); return }
- fail(c, http.StatusBadRequest, "INVALID_REQUEST", fmt.Sprintf("invalid request body: %v", err))
+ fail(c, http.StatusBadRequest, "INVALID_REQUEST", "request body is invalid")
 }
 
 func (h *UserHandler) Register(r *gin.Engine) {
