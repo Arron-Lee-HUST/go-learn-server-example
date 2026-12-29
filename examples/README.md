@@ -69,3 +69,13 @@ go test -fuzz FuzzParsePositiveID -fuzztime 10s ./examples/11-testing-lab
 ```
 
 对应课程：[测试与工程质量](/standard-library/testing)。请尝试增加新的 Handler 失败路径，并通过 fake 依赖验证错误不会泄漏到 HTTP 响应。
+
+
+## 有界并发任务池
+
+```bash
+go test ./examples/12-worker-pool/...
+go test -race ./examples/12-worker-pool/...
+```
+
+该项目演示固定 worker 数量、Context 取消、错误传播、结果顺序和 goroutine 生命周期，对应 [Goroutine 与 Channel 课程](/concurrency/goroutine-channel)。
