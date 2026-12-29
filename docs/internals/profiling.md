@@ -98,3 +98,17 @@ pprof 更适合回答“CPU 花在哪里”“哪些对象占内存”；trace �
 6. 正确性测试、race detector 和可维护性影响。
 
 验收：能独立采集 CPU 和 heap profile，解释 top/list 的信息，区分 alloc_space 与 inuse_space，使用 trace 定位阻塞，并提交一份有证据的优化报告。
+
+
+## 14. 可运行 pprof 实验入口
+
+运行仓库中的 [examples/08-runtime-lab](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/08-runtime-lab)，即可在本地启动标准库 pprof 端点：
+
+```bash
+go run ./examples/08-runtime-lab
+go tool pprof http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=15
+curl http://127.0.0.1:6060/debug/pprof/goroutine?debug=2
+```
+
+先执行 `go build -gcflags="-m=2" ./examples/08-runtime-lab` 保存逃逸分析输出，再启动服务采集 profile。进入 pprof 后执行 `top`、`list main.main`，并比较 heap 的 alloc_space 与 inuse_space。不要把没有负载时采集到的空 profile 当作性能结论；必须先说明采样期间程序实际做了什么。
