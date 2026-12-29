@@ -45,36 +45,39 @@ docker compose up --build -d
 
 ## 3. API 手动验收
 
-健康检查：
+先准备一个 JWT secret（至少 32 字节），本地运行时可执行：
 
 ```bash
-curl -i http://localhost:8080/health/live
-curl -i http://localhost:8080/health/ready
+export JWT_SECRET="$(openssl rand -hex 32)"
+export JWT_ISSUER=user-api
+export JWT_AUDIENCE=user-api-client
 ```
 
-创建用户：
+注册账号：
 
 ```bash
-curl -i -X POST http://localhost:8080/api/v1/users \
+curl -i -X POST http://localhost:8080/api/v1/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Alice","email":"alice@example.com"}'
+  -d '{"name":"Alice","email":"alice@example.com","password":"correct-horse-battery-staple"}'
 ```
 
-查询列表与详情：
+响应中的 `access_token` 是 Bearer Token。登录接口为 `POST /api/v1/auth/login`，请求体包含 email 和 password。把注册/登录返回的 token 保存到环境变量：
 
 ```bash
-curl -i 'http://localhost:8080/api/v1/users?page=1&page_size=10'
-curl -i http://localhost:8080/api/v1/users/1
+export TOKEN='粘贴 access_token'
 ```
 
-更新和删除：
+查询、更新和删除必须携带 token，而且 URL 中的用户 ID 必须与 token subject 一致：
 
 ```bash
+curl -i http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $TOKEN"
 curl -i -X PUT http://localhost:8080/api/v1/users/1 \
-  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Alice Updated","email":"alice@example.com"}'
-curl -i -X DELETE http://localhost:8080/api/v1/users/1
+curl -i -X DELETE http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $TOKEN"
 ```
+
+其他用户的 ID 即使可猜测，也会返回 404；缺少、篡改或过期 Token 返回 401。请求体超过 1 MiB 返回 413。
 
 ## 4. 测试
 
@@ -106,7 +109,7 @@ go test ./internal/repository/mysql -run Integration -count=1
 | HTTP_READ_TIMEOUT | 5s | 请求读取超时 |
 | HTTP_WRITE_TIMEOUT | 10s | 响应写入超时 |
 | HTTP_IDLE_TIMEOUT | 60s | 空闲连接超时 |
-| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |
+| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |\n| JWT_SECRET | 必填，至少 32 字节 | HS256 签名密钥；使用随机值，不得提交真实密钥 |\n| JWT_ISSUER | user-api | Token 签发方 |\n| JWT_AUDIENCE | user-api-client | Token 接收方 |\n| JWT_TTL | 15m | Access Token 有效期 |
 
 ## 6. 目录说明
 
@@ -116,13 +119,21 @@ go test ./internal/repository/mysql -run Integration -count=1
 - internal/service：业务规则和 Repository 接口。
 - internal/handler：Gin HTTP 适配和错误映射。
 - internal/repository/mysql：SQL 实现与迁移。
-- internal/repository/mysql/001_init.sql：初始化数据库结构，并通过 go:embed 编译进程序。
+- internal/repository/mysql/migrations：带版本号的 up/down SQL，编译进程序并由 schema_migrations 记录。\n- internal/auth：bcrypt 密码哈希、JWT 签发/校验和认证用例。
 - api/openapi.yaml：HTTP API 契约，供前后端联调与接口评审。
 
 ## 7. API 契约
 
 接口定义见 [api/openapi.yaml](./api/openapi.yaml)。修改路由、参数或响应时，应同步更新 OpenAPI，并为新增行为补充 Handler 与集成测试。
 
-## 8. 当前边界与下一步
+## 8. 迁移、认证和安全边界
 
-这是教学用的第一版 CRUD 服务，不包含用户认证、授权、密码、Redis、分布式事务和生产级迁移版本管理。后续练习应先增加 repository/service/handler 的失败路径测试，再逐步实现认证授权、可观测性和版本化迁移。不要把“能启动”误认为“已达到生产安全标准”。
+- 迁移按版本递增执行，`schema_migrations` 记录已应用版本；重复启动不会重复应用已登记版本。
+- MySQL DDL 常隐式提交。迁移器不会假装 DDL 可通过一个 SQL 事务完整回滚；如果 DDL 执行成功但登记版本失败，必须检查真实 schema 再处理。
+- down migration 是显式破坏性操作（例如删除列或表），只允许在可丢弃的开发/测试库中演练。生产环境应先备份并制定向前修复策略。
+- 密码使用 bcrypt 哈希，数据库不保存明文密码；登录对“邮箱不存在”和“密码错误”返回同一种错误。
+- JWT 使用 HS256，验证签名、issuer、audience、过期时间；密钥从环境变量读取，至少 32 字节。
+- 账号资料接口要求 Bearer Token，并检查 token subject 与资源 ID 一致；越权访问返回 404，避免泄漏账号是否存在。
+- 这是教学项目，不是完整生产认证系统：尚未实现 refresh token、密钥轮换、账号锁定/登录限流、邮箱验证、密码重置、审计日志和多因素认证。生产部署还必须使用 TLS、秘密管理系统和安全备份。
+- Request ID、JSON 结构化访问日志和 1 MiB 请求体限制已加入。日志不应记录密码、Authorization header 或请求体。
+
