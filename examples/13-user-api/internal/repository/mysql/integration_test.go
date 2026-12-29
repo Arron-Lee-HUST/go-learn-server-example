@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,4 +44,18 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	if _,err:=repo.Create(ctx,domain.User{Name:"Duplicate",Email:email});!errors.Is(err,service.ErrEmailExists){t.Fatalf("duplicate error=%v",err)}
 	if err:=repo.Delete(ctx,created.ID);err!=nil{t.Fatal(err)}
 	if _,err:=repo.GetByID(ctx,created.ID);err!=service.ErrNotFound{t.Fatalf("missing error=%v",err)}
+
+	// The unique index, not an in-process mutex, must arbitrate concurrent duplicates.
+	concurrentEmail:=fmt.Sprintf("concurrent-%d@example.com",time.Now().UnixNano())
+	const workers=8
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	successes,duplicates:=0,0
+	for i:=0;i<workers;i++ { wg.Add(1); go func(){ defer wg.Done(); _,err:=repo.Create(ctx,domain.User{Name:"Concurrent",Email:concurrentEmail}); mu.Lock(); defer mu.Unlock(); if err==nil {successes++} else if errors.Is(err,service.ErrEmailExists) {duplicates++} else {t.Errorf("concurrent create: %v",err)} }() }
+	wg.Wait()
+	if successes!=1 || duplicates!=workers-1 { t.Fatalf("successes=%d duplicates=%d",successes,duplicates) }
+	if _,err:=db.ExecContext(ctx,"DELETE FROM users WHERE email = ?",concurrentEmail);err!=nil {t.Fatal(err)}
+
+	cancelled,cancel:=context.WithCancel(context.Background()); cancel()
+	if _,err:=repo.GetByID(cancelled,created.ID);!errors.Is(err,context.Canceled) {t.Fatalf("cancelled query error=%v",err)}
 }
