@@ -35,7 +35,9 @@ func main() {
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer startupCancel()
 	if err := db.PingContext(startupCtx); err != nil { log.Fatalf("connect MySQL: %v", err) }
-	if err := mysqlrepo.Migrate(startupCtx, db); err != nil { log.Fatalf("migrate database: %v", err) }
+	if cfg.AutoMigrate {
+		if err := mysqlrepo.Migrate(startupCtx, db); err != nil { log.Fatalf("migrate database: %v", err) }
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	router := gin.New()
