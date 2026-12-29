@@ -41,7 +41,7 @@ func(s *Service)Register(ctx context.Context,name,email,password string)(domain.
 func(s *Service)Login(ctx context.Context,email,password string)(domain.User,string,error){
 	account,err:=s.repo.FindAccountByEmail(ctx,strings.ToLower(strings.TrimSpace(email)))
 	// The same error is returned for an unknown email and a wrong password.
-	if err!=nil || !VerifyPassword(account.PasswordHash,password) {return domain.User{},"",ErrInvalidCredentials}
+	if errors.Is(err,ErrInvalidCredentials) { dummy,_:=HashPassword("timing-equalization-password"); _=VerifyPassword(dummy,password); return domain.User{},"",ErrInvalidCredentials }; if err!=nil { return domain.User{},"",err }; if !VerifyPassword(account.PasswordHash,password) { return domain.User{},"",ErrInvalidCredentials }
 	token,err:=s.tokens.Issue(account.ID,nowUTC())
 	return domain.User{ID:account.ID,Name:account.Name,Email:account.Email},token,err
 }
