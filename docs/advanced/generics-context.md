@@ -169,3 +169,51 @@ WithValue 适合 request ID、trace ID 等跨 API 的请求范围元信息，不
 独立编码：完成可取消 URL worker pool，设置单次请求超时、总任务 deadline、优雅退出和测试。
 
 验收：能说明泛型/接口/any 的区别、类型约束、反射风险、Context 传播规则；能证明取消后所有 worker 都退出。
+
+---
+
+## 9. 泛型、接口与 any 的边界练习
+
+这三个概念解决的问题不同：
+
+| 能力 | 核心问题 | 典型用途 |
+|---|---|---|
+| 接口 | 一个值能执行哪些行为？ | Repository、Notifier |
+| 泛型 | 一段算法如何适用于多种类型？ | Stack、Map、排序和转换 |
+| any | 运行时接收任意类型的值 | 动态解码、通用边界 |
+
+不要把所有函数都泛型化。若逻辑依赖某种行为，接口通常更合适；若算法只依赖类型集合或类型参数，泛型更自然；若必须运行时检查未知类型，才考虑 any 和类型断言。
+
+## 10. Context 传播的时间预算
+
+Context 取消是协作式机制，不会强行杀死 goroutine。一个请求的父 Context 被取消后，所有正确监听它的子任务都应尽快结束。
+
+```go
+ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+defer cancel()
+
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+if err != nil {
+    return err
+}
+response, err := client.Do(request)
+if err != nil {
+    return err
+}
+defer response.Body.Close()
+```
+
+这里的 2 秒是该请求的总预算之一部分，不应在每个下游调用中重新获得完整 2 秒。若父 Context 只剩 300ms，子 Context 最多也只能剩下这 300ms。
+
+## 11. 仓库实验：观察取消而不是猜测
+
+运行 [examples/06-concurrency-lab](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/06-concurrency-lab)：
+
+```bash
+go run ./examples/06-concurrency-lab -mode cancel
+go test -race ./examples/06-concurrency-lab/...
+```
+
+观察取消信号发出后 worker 的日志、退出时机以及主 goroutine 如何等待完成。再把 worker 中的 `ctx.Done()` 分支注释掉，分析为什么程序可能无法按预期停止。
+
+进阶任务：写一个 URL 探测 worker pool，固定 worker 数量、每个请求有 deadline、Ctrl+C 触发父 Context 取消。测试必须覆盖正常响应、超时、父 Context 取消和 worker 全部退出。禁止使用 Sleep 作为同步证明。
