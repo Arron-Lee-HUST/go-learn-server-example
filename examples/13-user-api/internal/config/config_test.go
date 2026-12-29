@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"testing"
 )
 
@@ -31,6 +30,3 @@ func TestLoadAcceptsValidConfig(t *testing.T) {
 	if cfg.Addr!=":9090" {t.Fatalf("addr=%q",cfg.Addr)}
 }
 
-func TestEnvironmentIsIsolated(t *testing.T) {
-	_ = os.Getenv("MYSQL_DSN")
-}
