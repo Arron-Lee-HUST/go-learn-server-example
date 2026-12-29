@@ -213,3 +213,8 @@ docker compose down
 答辩者必须说明：需求如何拆分、改动影响哪些层、如何测试成功与失败路径、是否需要迁移、如何部署和回滚。
 
 **毕业判定：** 能在没有教程答案的情况下完成一项未见过的变更，并提供可重复运行的测试与部署证据。仅能复述教程或复制已有代码，不满足毕业标准。
+
+
+## 16. 可运行的第一版毕业项目参考
+
+仓库新增 [examples/13-user-api](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/13-user-api)，提供 Gin + MySQL 的多文件用户 CRUD 服务。建议先独立完成里程碑 V0–V3，再对照该项目检查分层、数据持久化、测试和进程生命周期。不要直接复制它作为毕业成果；最终答辩仍需独立完成一项未见过的需求变更。
