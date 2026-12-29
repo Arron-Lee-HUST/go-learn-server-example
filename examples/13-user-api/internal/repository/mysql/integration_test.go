@@ -28,6 +28,10 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	var applied int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&applied); err != nil { t.Fatal(err) }
 	if applied != 3 { t.Fatalf("applied migrations=%d want 3", applied) }
+	// A newer schema version must never be silently ignored by an older binary.
+	if _,err:=db.ExecContext(ctx,"INSERT INTO schema_migrations(version,name) VALUES(?,?)",999,"future_schema");err!=nil{t.Fatal(err)}
+	if err:=Migrate(ctx,db);err==nil{t.Fatal("expected unknown migration version to be rejected")}
+	if _,err:=db.ExecContext(ctx,"DELETE FROM schema_migrations WHERE version=?",999);err!=nil{t.Fatal(err)}
 	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback account event migration: %v", err) }
 	if err := RollbackLast(ctx, db); err != nil { t.Fatalf("rollback password migration: %v", err) }
 	var columnCount int
