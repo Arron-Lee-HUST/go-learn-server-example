@@ -144,3 +144,124 @@ cmd 放可执行程序入口；internal 下的包有导入范围限制。不要�
 独立编码：创建 calculator 包、命令行入口、测试和 README。
 
 验收时能够解释函数输入输出、错误路径、slice 共享底层数据的行为，以及 package/module 区别；并能不看教程重新实现核心功能。
+
+---
+
+## 8. 从调用到返回：读懂函数的完整执行过程
+
+先把函数看作一个有明确边界的小合同：
+
+- 输入：调用方必须提供什么数据？
+- 前置条件：哪些输入允许，哪些输入不允许？
+- 输出：成功时返回什么？
+- 失败：失败如何表达，调用方应该怎样处理？
+- 副作用：函数是否修改外部状态、写文件、发网络请求或打印内容？
+
+例如 `Divide(10, 0)` 不应该悄悄返回一个看似正常的数字。它应该返回一个可识别的错误，让调用者决定如何呈现。把这些内容写在函数设计之前，比先写代码再猜行为更可靠。
+
+### 8.1 参数、返回值与命名结果
+
+普通返回值适合绝大多数函数：
+
+```go
+func RectangleArea(width, height float64) (float64, error) {
+    if width <= 0 || height <= 0 {
+        return 0, errors.New("宽和高必须大于 0")
+    }
+    return width * height, nil
+}
+```
+
+命名返回值允许在函数签名中声明返回变量，但它并不意味着应该大量使用裸 `return`。对初学者而言，显式返回值通常更容易读懂：
+
+```go
+func ParsePositiveID(raw string) (int, error) {
+    id, err := strconv.Atoi(raw)
+    if err != nil {
+        return 0, fmt.Errorf("解析 ID: %w", err)
+    }
+    if id <= 0 {
+        return 0, errors.New("ID 必须大于 0")
+    }
+    return id, nil
+}
+```
+
+请留意错误包装使用 `%w`。调用方可以通过 `errors.Is` / `errors.As` 检查错误语义，而不必依赖错误字符串。
+
+### 8.2 值传递、slice 与 append 的实验
+
+Go 的参数传递始终是值传递。slice 本身是一个包含指针、长度和容量的描述符。复制描述符不等于复制底层数组：
+
+```go
+func replaceFirst(values []int) {
+    values[0] = 99 // 修改共享底层数组
+}
+
+func appendOne(values []int) []int {
+    values = append(values, 4)
+    return values // 调用方需要接收新的 slice 描述符
+}
+```
+
+练习时请分别构造容量足够和容量不足的 slice，打印 `len`、`cap`，并在 append 前后观察原 slice。不要依赖“append 一定修改原数组”或“一定分配新数组”这样的绝对结论，实际行为取决于容量。
+
+### 8.3 defer 的求值时机
+
+下面的代码输出什么？
+
+```go
+func main() {
+    value := 1
+    defer fmt.Println("defer:", value)
+    value = 2
+    fmt.Println("body:", value)
+}
+```
+
+先自己预测，再运行。原因是 defer 语句执行时，函数和参数表达式已经求值；被延迟的是调用动作，不是参数表达式的求值。若需要在函数返回时读取变量的最终值，可以使用闭包：
+
+```go
+defer func() {
+    fmt.Println("return-time value:", value)
+}()
+```
+
+两种写法语义不同，应该根据意图选择，而不是机械套用。
+
+## 9. 包边界：从文件组织到依赖方向
+
+一个目录通常对应一个 package。package 名称是源代码中的标识符；import path 是模块路径加目录路径，两者并不要求完全相同。一个 package 可以由多个文件组成，但同一目录下的普通 Go 源文件必须使用一致的 package 声明（测试文件可以使用同包名或 `_test` 外部测试包）。
+
+- `cmd/<name>`：可执行程序入口，负责解析参数和装配依赖。
+- `internal/<name>`：模块内部实现，Go 工具链会限制外部模块导入。
+- 普通业务包：通过清晰的导出 API 提供能力。
+- `go.mod`：定义 module path、Go 版本和依赖版本。
+
+不要按“一个类型一个目录”拆包。判断是否拆包时问：这个目录是否有独立职责？它是否有清晰的输入输出？是否能被独立测试？是否会形成循环依赖？
+
+## 10. 配套代码：亲自运行 calculator 包
+
+本课配套项目在 [examples/09-functions-packages](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/09-functions-packages)。
+
+```bash
+go test ./examples/09-functions-packages/...
+go run ./examples/09-functions-packages/cmd/demo add 12 5
+go run ./examples/09-functions-packages/cmd/demo div 10 0
+```
+
+预期：加法输出 `17`；除零命令返回错误并以非零状态退出。阅读 `calculator/calculator.go`、对应测试和 `cmd/demo/main.go`，沿着“参数解析 → 包函数 → 错误返回 → 终端输出”追踪调用链。
+
+## 11. 练习：由模仿过渡到独立实现
+
+**第一轮：预测。** 不运行程序，预测 defer 参数求值、slice append 和多返回值的结果，再执行验证。
+
+**第二轮：修改。** 为 calculator 增加取模函数，明确浮点数和整数取模的差异；处理除数为零。
+
+**第三轮：补缺。** 给命令行程序增加参数个数校验、非法数字和未知命令的测试。
+
+**第四轮：改变需求。** 实现一个统计包：输入整数 slice，返回 count、sum、min、max 和 average。空 slice 必须返回明确错误；不要在包内打印结果。
+
+**第五轮：独立重做。** 关闭本页，从空目录创建模块、业务包、命令行入口和测试。完成后再与配套示例比较。
+
+验收不是“代码能运行”这么简单：必须能解释包的公开 API、错误契约、slice 的共享行为，并能在没有参考代码时重新实现。
