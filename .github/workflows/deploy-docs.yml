@@ -38,7 +38,12 @@ jobs:
           go run ./examples/05-task-cli -file /tmp/go-task-ci.json add "CI task"
           go run ./examples/05-task-cli -file /tmp/go-task-ci.json list
           go run ./examples/05-task-cli -file /tmp/go-task-ci.json done 1
-          go run ./examples/05-task-cli -file /tmp/go-task-ci.json delete 1\n          go test -race ./examples/06-concurrency-lab/...\n          go run ./examples/06-concurrency-lab -mode safe\n          go test ./examples/07-network-framing/...\n          go run ./examples/07-network-framing\n          go test ./examples/08-runtime-lab/...
+          go run ./examples/05-task-cli -file /tmp/go-task-ci.json delete 1
+          go test -race ./examples/06-concurrency-lab/...
+          go run ./examples/06-concurrency-lab -mode safe
+          go test ./examples/07-network-framing/...
+          go run ./examples/07-network-framing
+          go test ./examples/08-runtime-lab/...
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
