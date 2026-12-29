@@ -912,3 +912,284 @@ Service 不应知道 404 或 500。它返回可识别的业务错误，由 Handl
 8. 最后再接入 MySQL、认证和生产级中间件。
 
 **学习重点不是记住 Gin 的 API 名称，而是理解 HTTP、业务边界、依赖关系和错误处理。** 框架会变化，这些基本功不会轻易过时。
+
+
+---
+
+## 16. 从课程片段到真正能运行：完整用户 API
+
+前面的代码分别展示了 DTO、Repository、Service 和 Handler。现在把它们串起来，先做一个单文件版本，确保读者可以复制运行，再拆成多文件。这样不会一开始就被目录和 import 绊住。
+
+### 16.1 创建工程
+
+~~~bash
+mkdir gin-user-api
+cd gin-user-api
+go mod init example.com/gin-user-api
+go get github.com/gin-gonic/gin
+~~~
+
+创建 main.go。此版本使用内存保存数据，重启后数据会丢失；目的是先验证 HTTP、分层和依赖注入的工作方式。
+
+~~~go
+package main
+
+import (
+    "errors"
+    "net/http"
+    "strconv"
+    "strings"
+    "sync"
+
+    "github.com/gin-gonic/gin"
+)
+
+var (
+    ErrNotFound  = errors.New("user not found")
+    ErrDuplicate = errors.New("email already exists")
+    ErrInvalid   = errors.New("invalid user")
+)
+
+type User struct {
+    ID    int64  `json:"id"`
+    Name  string `json:"name"`
+    Email string `json:"email"`
+}
+
+type UserRepository interface {
+    Create(user User) (User, error)
+    GetByID(id int64) (User, error)
+    List() []User
+}
+
+type MemoryUserRepository struct {
+    mu     sync.RWMutex
+    nextID int64
+    users  map[int64]User
+    emails map[string]int64
+}
+
+func NewMemoryUserRepository() *MemoryUserRepository {
+    return &MemoryUserRepository{
+        nextID: 1,
+        users:  make(map[int64]User),
+        emails: make(map[string]int64),
+    }
+}
+
+func (r *MemoryUserRepository) Create(user User) (User, error) {
+    r.mu.Lock()
+    defer r.mu.Unlock()
+
+    if _, exists := r.emails[user.Email]; exists {
+        return User{}, ErrDuplicate
+    }
+    user.ID = r.nextID
+    r.nextID++
+    r.users[user.ID] = user
+    r.emails[user.Email] = user.ID
+    return user, nil
+}
+
+func (r *MemoryUserRepository) GetByID(id int64) (User, error) {
+    r.mu.RLock()
+    defer r.mu.RUnlock()
+
+    user, ok := r.users[id]
+    if !ok {
+        return User{}, ErrNotFound
+    }
+    return user, nil
+}
+
+func (r *MemoryUserRepository) List() []User {
+    r.mu.RLock()
+    defer r.mu.RUnlock()
+
+    result := make([]User, 0, len(r.users))
+    for _, user := range r.users {
+        result = append(result, user)
+    }
+    return result
+}
+
+type UserService struct {
+    repo UserRepository
+}
+
+func NewUserService(repo UserRepository) *UserService {
+    return &UserService{repo: repo}
+}
+
+func (s *UserService) Create(name, email string) (User, error) {
+    name = strings.TrimSpace(name)
+    email = strings.ToLower(strings.TrimSpace(email))
+    if len(name) < 2 || !strings.Contains(email, "@") {
+        return User{}, ErrInvalid
+    }
+    return s.repo.Create(User{Name: name, Email: email})
+}
+
+func (s *UserService) Get(id int64) (User, error) {
+    if id <= 0 {
+        return User{}, ErrInvalid
+    }
+    return s.repo.GetByID(id)
+}
+
+func (s *UserService) List() []User {
+    return s.repo.List()
+}
+
+type UserHandler struct {
+    service *UserService
+}
+
+func NewUserHandler(service *UserService) *UserHandler {
+    return &UserHandler{service: service}
+}
+
+type CreateUserRequest struct {
+    Name  string `json:"name"`
+    Email string `json:"email"`
+}
+
+func (h *UserHandler) RegisterRoutes(r *gin.Engine) {
+    api := r.Group("/api/v1")
+    api.POST("/users", h.Create)
+    api.GET("/users", h.List)
+    api.GET("/users/:id", h.Get)
+}
+
+func (h *UserHandler) Create(c *gin.Context) {
+    c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+
+    var req CreateUserRequest
+    if err := c.ShouldBindJSON(&req); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_JSON", "message": "invalid request body"})
+        return
+    }
+
+    user, err := h.service.Create(req.Name, req.Email)
+    switch {
+    case errors.Is(err, ErrInvalid):
+        c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "INVALID_USER", "message": "name or email is invalid"})
+    case errors.Is(err, ErrDuplicate):
+        c.JSON(http.StatusConflict, gin.H{"code": "EMAIL_EXISTS", "message": "email already exists"})
+    case err != nil:
+        c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL_ERROR", "message": "internal server error"})
+    default:
+        c.JSON(http.StatusCreated, gin.H{"data": user})
+    }
+}
+
+func (h *UserHandler) Get(c *gin.Context) {
+    id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+    if err != nil || id <= 0 {
+        c.JSON(http.StatusBadRequest, gin.H{"code": "INVALID_ID", "message": "id must be positive"})
+        return
+    }
+
+    user, err := h.service.Get(id)
+    switch {
+    case errors.Is(err, ErrNotFound):
+        c.JSON(http.StatusNotFound, gin.H{"code": "USER_NOT_FOUND", "message": "user not found"})
+    case err != nil:
+        c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL_ERROR", "message": "internal server error"})
+    default:
+        c.JSON(http.StatusOK, gin.H{"data": user})
+    }
+}
+
+func (h *UserHandler) List(c *gin.Context) {
+    c.JSON(http.StatusOK, gin.H{"data": h.service.List()})
+}
+
+func main() {
+    repo := NewMemoryUserRepository()
+    service := NewUserService(repo)
+    handler := NewUserHandler(service)
+
+    router := gin.New()
+    router.Use(gin.Logger(), gin.Recovery())
+    handler.RegisterRoutes(router)
+
+    if err := router.Run(":8080"); err != nil {
+        panic(err)
+    }
+}
+~~~
+
+### 16.2 运行并验证
+
+~~~bash
+go run .
+~~~
+
+另开终端：
+
+~~~bash
+curl -i http://localhost:8080/api/v1/users
+curl -i -X POST http://localhost:8080/api/v1/users -H "Content-Type: application/json" -d '{"name":"Alice","email":"alice@example.com"}'
+curl -i http://localhost:8080/api/v1/users/1
+curl -i -X POST http://localhost:8080/api/v1/users -H "Content-Type: application/json" -d '{"name":"Alice 2","email":"alice@example.com"}'
+curl -i http://localhost:8080/api/v1/users/999
+~~~
+
+逐个观察：创建成功应为 201；重复邮箱为 409；非法 ID 为 400；不存在的用户为 404。服务端未知错误只返回通用信息，不能把内部异常直接暴露给客户端。
+
+### 16.3 代码调用链复盘
+
+一次 POST 请求经过以下路径：
+
+1. Gin Router 根据 POST 和路径选择 Create。
+2. Handler 限制请求体大小并解析 JSON。
+3. Handler 调用 UserService.Create。
+4. Service 规范化姓名和邮箱，并执行业务校验。
+5. Service 调用 UserRepository 接口。
+6. MemoryUserRepository 加锁、检查唯一邮箱并分配 ID。
+7. Handler 把结果转换为 JSON 和 201 状态码。
+
+关键是 Service 依赖接口，而不是具体 MemoryUserRepository。替换成 MySQL 实现时，Handler 和 Service 的业务规则不需要知道数据库细节。
+
+### 16.4 把单文件拆成多文件
+
+确认单文件版本运行后，再按下面顺序移动代码，每移动一个类型就运行 go test ./...：
+
+- internal/domain/user.go：只放 User 领域模型。
+- internal/repository/user.go：放 UserRepository 接口和 ErrNotFound 等存储错误。
+- internal/repository/memory/user.go：放带锁的内存实现。
+- internal/service/user.go：放 UserService 和业务错误。
+- internal/handler/user.go：放 Gin Handler、请求 DTO 和响应 DTO。
+- cmd/server/main.go：创建依赖并启动 HTTP Server。
+
+移动时遵循依赖方向：handler 可以依赖 service；service 依赖 repository 接口；repository 的具体实现不应反向依赖 handler。若出现循环 import，先检查职责边界，而不是通过移动文件名掩盖问题。
+
+### 16.5 这一版还缺什么
+
+这是教学版，不应直接当成生产服务。继续升级时按顺序完成：
+
+1. 把 Service 方法改为接收 context.Context，并从 Handler 传入 c.Request.Context()。
+2. 为 Repository 接口增加上下文参数。
+3. 为内存实现补充并发测试，执行 go test -race ./...。
+4. 把 List 改成分页查询，限制 page_size 最大值，并使用稳定排序。
+5. 使用 MySQL 实现 Repository，增加唯一索引和参数化 SQL。
+6. 增加请求 DTO 与响应 DTO，避免直接返回数据库对象。
+7. 配置 http.Server 的超时和优雅关闭，不再直接使用 router.Run。
+8. 为 Handler 使用 httptest，为 Service 使用 fake Repository。
+9. 增加认证与资源归属检查，再讨论 JWT。
+10. 为 API 维护 OpenAPI 契约，并在 CI 中执行测试。
+
+### 16.6 本课独立编码任务
+
+不看上面的完整实现，从空目录重写用户 API。要求：
+- 支持创建、列表和按 ID 查询。
+- 邮箱唯一，姓名长度至少 2。
+- ID 必须为正整数。
+- 错误响应统一包含 code 和 message。
+- Handler 不直接访问 map。
+- Service 不引用 gin 包。
+- Repository 使用接口，先实现内存版本。
+- 对重复邮箱、非法输入、未知 ID 和并发创建写测试。
+
+验收时请展示 curl 命令、测试结果、目录结构和一张调用链图。只有能解释每一层为何存在，并能在不看答案时重写核心流程，才算真正掌握。
