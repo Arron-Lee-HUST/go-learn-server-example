@@ -79,3 +79,17 @@ go test -race ./examples/12-worker-pool/...
 ```
 
 该项目演示固定 worker 数量、Context 取消、错误传播、结果顺序和 goroutine 生命周期，对应 [Goroutine 与 Channel 课程](/concurrency/goroutine-channel)。
+
+
+## 完整 REST API 工程：Gin + MySQL
+
+```bash
+cd examples/13-user-api
+docker compose up -d mysql
+export MYSQL_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseTime=true&charset=utf8mb4'
+go mod tidy
+go test ./...
+go run ./cmd/server
+```
+
+该项目包含 Handler、Service、Repository、MySQL 迁移、连接池、HTTP 超时、优雅关闭、健康检查和集成测试。完整启动、curl 验收与测试说明见 [User REST API README](./13-user-api/README.md)。
