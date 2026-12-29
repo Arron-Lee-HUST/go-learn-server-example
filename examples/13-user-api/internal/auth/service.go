@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+	"time"
 
 	"example.com/user-api/internal/domain"
 )
@@ -39,8 +40,7 @@ func(s *Service)Login(ctx context.Context,email,password string)(domain.User,str
 	// The same error is returned for an unknown email and a wrong password.
 	if err!=nil || !VerifyPassword(account.PasswordHash,password) {return domain.User{},"",ErrInvalidCredentials}
 	token,err:=s.tokens.Issue(account.ID,nowUTC())
-	return domain.User{ID:account.ID,Name:account.Name,Email:account.Email},"",errIfToken(err,token)
+	return domain.User{ID:account.ID,Name:account.Name,Email:account.Email},token,err
 }
 
 func nowUTC() time.Time { return time.Now().UTC() }
-func errIfToken(err error,token string)(string,error){return token,err}
