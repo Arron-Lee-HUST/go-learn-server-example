@@ -1,0 +1,19 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: local-root-password
+      MYSQL_DATABASE: user_api
+      MYSQL_USER: user_api
+      MYSQL_PASSWORD: local-user-password
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-plocal-root-password"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - user_api_mysql:/var/lib/mysql
+volumes:
+  user_api_mysql:
