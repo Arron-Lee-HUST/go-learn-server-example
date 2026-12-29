@@ -11,10 +11,18 @@ import (
 	mysqlDriver "github.com/go-sql-driver/mysql"
 )
 
+// CreateAccount uses one SQL transaction so the account and its audit event
+// either both commit or both roll back.
 func(r *UserRepository)CreateAccount(ctx context.Context,name,email,passwordHash string)(domain.User,error){
-	result,err:=r.db.ExecContext(ctx,"INSERT INTO users(name,email,password_hash) VALUES(?,?,?)",name,email,passwordHash)
+	tx,err:=r.db.BeginTx(ctx,nil)
+	if err!=nil{return domain.User{},fmt.Errorf("begin account transaction: %w",err)}
+	defer tx.Rollback()
+
+	result,err:=tx.ExecContext(ctx,"INSERT INTO users(name,email,password_hash) VALUES(?,?,?)",name,email,passwordHash)
 	if err!=nil {var mysqlErr *mysqlDriver.MySQLError;if errors.As(err,&mysqlErr)&&mysqlErr.Number==1062{return domain.User{},auth.ErrEmailExists};return domain.User{},fmt.Errorf("insert account: %w",err)}
 	id,err:=result.LastInsertId();if err!=nil{return domain.User{},fmt.Errorf("account insert id: %w",err)}
+	if _,err:=tx.ExecContext(ctx,"INSERT INTO account_events(user_id,event_type) VALUES(?,?)",id,"account_registered");err!=nil{return domain.User{},fmt.Errorf("insert account event: %w",err)}
+	if err:=tx.Commit();err!=nil{return domain.User{},fmt.Errorf("commit account transaction: %w",err)}
 	return r.GetByID(ctx,id)
 }
 
