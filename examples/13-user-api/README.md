@@ -109,7 +109,7 @@ go test ./internal/repository/mysql -run MySQL -count=1
 | HTTP_READ_TIMEOUT | 5s | 请求读取超时 |
 | HTTP_WRITE_TIMEOUT | 10s | 响应写入超时 |
 | HTTP_IDLE_TIMEOUT | 60s | 空闲连接超时 |
-| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |
+| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |\n| AUTO_MIGRATE | true | 是否在 API 启动时执行迁移；生产发布建议设为 false |
 | JWT_SECRET | 必填，至少 32 字节 | HS256 签名密钥；使用随机值，不得提交真实密钥 |
 | JWT_ISSUER | user-api | Token 签发方 |
 | JWT_AUDIENCE | user-api-client | Token 接收方 |
@@ -158,3 +158,19 @@ go test ./internal/repository/mysql -run MySQL -count=1
 | 用户 DTO | 已有安全边界 | domain.User 不包含 password_hash |
 
 Token 撤销可选 jti denylist 或用户 token_version。前者需要每次认证查询撤销状态；后者适合密码修改或全端登出时递增版本。密钥轮换需要明确新密钥签发起点、旧密钥验证截止时间和泄漏时的紧急撤销过程。不要把“更换 JWT_SECRET”误认为支持无停机轮换。
+
+
+## 10. 生产部署迁移流程（教学参考）
+
+生产发布不建议让每个 API 副本都承担迁移职责。先运行一次性迁移命令，再滚动发布 API：
+
+```bash
+export MYSQL_DSN='user:password@tcp(mysql.internal:3306)/user_api?parseTime=true&charset=utf8mb4'
+go run ./cmd/migrate
+export AUTO_MIGRATE=false
+go run ./cmd/server
+```
+
+容器化部署时，把 `cmd/migrate` 做成发布流水线中的 one-off job，确认成功后再更新 API Deployment。迁移使用 MySQL advisory lock 进行串行化，但这不替代发布编排、备份和回滚计划。MySQL DDL 可能隐式提交，迁移失败后必须检查实际 schema；生产环境优先使用向前修复，不要未经验证执行破坏性 down migration。
+
+`AUTO_MIGRATE=false` 时，API 启动仍会 Ping 数据库，但不会执行 schema migration。若忘记先运行迁移命令，服务可能启动成功而在访问缺失字段时失败；发布流水线必须把迁移成功作为部署前置条件。
