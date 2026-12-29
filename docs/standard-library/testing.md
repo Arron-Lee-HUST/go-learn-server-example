@@ -267,3 +267,51 @@ go tool pprof cpu.out
 - [TCP framing 实验](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/07-network-framing)：协议边界和截断输入。
 
 最终验收：独立为一个 Service 编写 fake、表驱动测试、Handler httptest、依赖失败测试和 benchmark；能解释哪些行为由单元测试验证、哪些必须由集成测试验证，以及测试覆盖不到的风险是什么。
+
+
+## 17. 完整实验：从单元测试走到 HTTP、Fuzz 与 Benchmark
+
+本课新增配套工程 [examples/11-testing-lab](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/11-testing-lab)。它不是只展示孤立代码片段，而是把测试组织成一个可以直接运行的小包。
+
+在仓库根目录执行：
+
+```bash
+# 普通测试：表驱动用例、错误语义和 HTTP Handler
+go test ./examples/11-testing-lab/...
+
+# 展开每个子测试，观察失败定位方式
+go test -v ./examples/11-testing-lab/...
+
+# 对测试路径执行竞态检测
+go test -race ./examples/11-testing-lab/...
+
+# 只运行基准测试，报告时间和分配
+go test -run '^$' -bench . -benchmem ./examples/11-testing-lab/...
+
+# 让 Fuzz 引擎持续生成解析输入
+go test -fuzz FuzzParsePositiveID -fuzztime 10s ./examples/11-testing-lab
+```
+
+### 17.1 阅读代码时的路线
+
+1. 先看 `calculator.go`：生产代码不依赖 testing 包。
+2. 看 `calculator_test.go`：同一个行为通过不同输入构成子测试；错误通过 `errors.Is` 判断。
+3. 看 `handler.go`：Handler 依赖 `Divider` 接口，业务计算可以替换；HTTP 层只负责解析参数和组织响应。
+4. 看 `handler_test.go`：请求和响应记录器在内存中工作，不需要启动端口。
+5. 看 `fuzz_test.go`：种子是入口，不是全部输入；性质断言检查“成功解析的 ID 必须为正数”。
+6. 看 `benchmark_test.go`：测量循环只包含目标操作，并报告分配数据。
+
+### 17.2 自己增加一个用例
+
+给 Handler 增加 `GET /divide?a=8&b=2` 的测试，并验证 Content-Type 与 JSON 字段。随后增加一个会返回普通内部错误的 Divider fake，验证 Handler 不会把内部错误细节暴露给客户端，而是返回 500。
+
+### 17.3 从测试通过到测试可信
+
+- 测试应断言外部行为，不要断言不稳定的内部实现细节。
+- 每个测试用例都应能独立运行；不能依赖测试执行顺序。
+- 不要用 Sleep 等待并发事件，使用 channel 或 WaitGroup 建立同步关系。
+- Fuzz 测试要写性质断言；不能只检查“没有 panic”而遗漏非法成功结果。
+- Benchmark 先确认正确性，再比较多次结果；不要把一次测量当成结论。
+- Race detector 没报告只说明当前执行路径没观察到 race，不是并发正确性的证明。
+
+**独立验收：** 不看 `examples/11-testing-lab`，从空目录创建一个有业务错误的包、表驱动测试、可注入依赖的 Handler、httptest、Fuzz 和 Benchmark；能解释每类测试的边界与成本。
