@@ -35,6 +35,10 @@ jobs:
           go run ./examples/03-concurrency
           go run ./examples/04-task-manager add "CI demo task"
           go run ./examples/04-task-manager list
+          go run ./examples/05-task-cli -file /tmp/go-task-ci.json add "CI task"
+          go run ./examples/05-task-cli -file /tmp/go-task-ci.json list
+          go run ./examples/05-task-cli -file /tmp/go-task-ci.json done 1
+          go run ./examples/05-task-cli -file /tmp/go-task-ci.json delete 1
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -52,7 +56,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: \${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
     steps:
