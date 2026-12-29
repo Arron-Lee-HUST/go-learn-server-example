@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 
 	"example.com/user-api/internal/domain"
@@ -30,7 +31,7 @@ func NewUserService(repo UserRepository) *UserService { return &UserService{repo
 func (s *UserService) Create(ctx context.Context, name, email string) (domain.User, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if len([]rune(name)) < 2 || len([]rune(name)) > 50 || !strings.Contains(email, "@") || len(email) > 254 {
+	if !validUser(name, email) {
 		return domain.User{}, ErrInvalidUser
 	}
 	user, err := s.repo.Create(ctx, domain.User{Name: name, Email: email})
@@ -58,7 +59,7 @@ func (s *UserService) List(ctx context.Context, page, pageSize int) ([]domain.Us
 func (s *UserService) Update(ctx context.Context, id int64, name, email string) (domain.User, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if id <= 0 || len([]rune(name)) < 2 || len([]rune(name)) > 50 || !strings.Contains(email, "@") || len(email) > 254 {
+	if id <= 0 || !validUser(name, email) {
 		return domain.User{}, ErrInvalidUser
 	}
 	user, err := s.repo.Update(ctx, domain.User{ID:id, Name:name, Email:email})
@@ -70,4 +71,10 @@ func (s *UserService) Delete(ctx context.Context, id int64) error {
 	if id <= 0 { return ErrInvalidUser }
 	if err := s.repo.Delete(ctx, id); err != nil { return fmt.Errorf("delete user: %w", err) }
 	return nil
+}
+
+func validUser(name, email string) bool {
+	if len([]rune(name)) < 2 || len([]rune(name)) > 50 || len(email) > 254 { return false }
+	address, err := mail.ParseAddress(email)
+	return err == nil && address.Address == email
 }
