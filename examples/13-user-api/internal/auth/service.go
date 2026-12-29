@@ -28,7 +28,7 @@ func NewService(repo AccountRepository,tokens *TokenManager)*Service{return &Ser
 
 func(s *Service)Register(ctx context.Context,name,email,password string)(domain.User,string,error){
 	name=strings.TrimSpace(name);email=strings.ToLower(strings.TrimSpace(email))
-	if len([]rune(name))<2 || len([]rune(name))>50 || len(email)>254 {return domain.User{},"",ErrInvalidRegistration}
+	if len([]rune(name))<2 || len([]rune(name))>50 || len(email)>254 || len(password)<12 || len(password)>72 {return domain.User{},"",ErrInvalidRegistration}
 	address,err:=mail.ParseAddress(email);if err!=nil || address.Address!=email{return domain.User{},"",ErrInvalidRegistration}
 	hash,err:=HashPassword(password);if err!=nil{return domain.User{},"",err}
 	user,err:=s.repo.CreateAccount(ctx,name,email,hash)
