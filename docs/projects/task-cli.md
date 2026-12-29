@@ -268,3 +268,27 @@ go run ./cmd/task list
 - [ ] 参数错误会显示用法并返回非零退出码。
 - [ ] go test ./...、go vet ./... 通过。
 - [ ] 能解释 cmd、internal、Service、Store 各自职责。
+
+## 10. 对照仓库中的完整可运行版本
+
+本仓库提供了完整多文件实现：[examples/05-task-cli](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/05-task-cli)。建议先按本课手写内存版，再对照这个示例理解如何组织真实项目。
+
+在仓库根目录执行：
+
+~~~bash
+go test ./examples/05-task-cli/...
+go run ./examples/05-task-cli -file /tmp/go-tasks.json add "学习 Go"
+go run ./examples/05-task-cli -file /tmp/go-tasks.json list
+go run ./examples/05-task-cli -file /tmp/go-tasks.json done 1
+go run ./examples/05-task-cli -file /tmp/go-tasks.json delete 1
+~~~
+
+对照代码时重点回答：
+1. 为什么 Task 和 Service 放在 task 包？
+2. 为什么 JSON 文件读写放在 storage 包？
+3. 为什么 main 负责解析参数，而 Service 不读取 os.Args？
+4. 为什么 List 返回副本？
+5. JSON 损坏时为什么必须报错，而不能返回空列表？
+6. 为什么写文件先写临时文件再 Rename？
+
+先尝试不看示例实现其中一个功能，再阅读实现进行比较。只复制运行成功，不代表已经掌握。
