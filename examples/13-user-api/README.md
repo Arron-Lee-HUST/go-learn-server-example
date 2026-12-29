@@ -94,7 +94,7 @@ go vet ./...
 ```bash
 docker compose up -d mysql
 export MYSQL_TEST_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseTime=true&charset=utf8mb4'
-go test ./internal/repository/mysql -run Integration -count=1
+go test ./internal/repository/mysql -run MySQL -count=1
 ```
 
 集成测试会创建带唯一后缀的记录并清理。不要把测试 DSN 指向生产或个人重要数据库。
@@ -109,7 +109,11 @@ go test ./internal/repository/mysql -run Integration -count=1
 | HTTP_READ_TIMEOUT | 5s | 请求读取超时 |
 | HTTP_WRITE_TIMEOUT | 10s | 响应写入超时 |
 | HTTP_IDLE_TIMEOUT | 60s | 空闲连接超时 |
-| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |\n| JWT_SECRET | 必填，至少 32 字节 | HS256 签名密钥；使用随机值，不得提交真实密钥 |\n| JWT_ISSUER | user-api | Token 签发方 |\n| JWT_AUDIENCE | user-api-client | Token 接收方 |\n| JWT_TTL | 15m | Access Token 有效期 |
+| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |
+| JWT_SECRET | 必填，至少 32 字节 | HS256 签名密钥；使用随机值，不得提交真实密钥 |
+| JWT_ISSUER | user-api | Token 签发方 |
+| JWT_AUDIENCE | user-api-client | Token 接收方 |
+| JWT_TTL | 15m | Access Token 有效期 |
 
 ## 6. 目录说明
 
@@ -119,7 +123,8 @@ go test ./internal/repository/mysql -run Integration -count=1
 - internal/service：业务规则和 Repository 接口。
 - internal/handler：Gin HTTP 适配和错误映射。
 - internal/repository/mysql：SQL 实现与迁移。
-- internal/repository/mysql/migrations：带版本号的 up/down SQL，编译进程序并由 schema_migrations 记录。\n- internal/auth：bcrypt 密码哈希、JWT 签发/校验和认证用例。
+- internal/repository/mysql/migrations：带版本号的 up/down SQL，编译进程序并由 schema_migrations 记录。
+- internal/auth：bcrypt 密码哈希、JWT 签发/校验和认证用例。
 - api/openapi.yaml：HTTP API 契约，供前后端联调与接口评审。
 
 ## 7. API 契约
@@ -135,7 +140,8 @@ go test ./internal/repository/mysql -run Integration -count=1
 - JWT 使用 HS256，验证签名、issuer、audience、过期时间；密钥从环境变量读取，至少 32 字节。
 - 账号资料接口要求 Bearer Token，并检查 token subject 与资源 ID 一致；越权访问返回 404，避免泄漏账号是否存在。
 - 这是教学项目，不是完整生产认证系统：已加入进程内 IP 登录限流（每分钟 5 次，适合单实例教学演示）；尚未实现密码修改、持久化 Token 撤销、refresh token、密钥轮换、跨实例分布式限流、邮箱验证、密码重置和多因素认证。生产部署还必须使用 TLS、秘密管理系统和安全备份。
-- 登录接口有进程内固定窗口限流，超过阈值返回 429 和 Retry-After；多副本部署必须改用共享限流存储或 API 网关。\n- Request ID、JSON 结构化访问日志和 1 MiB 请求体限制已加入。日志不应记录密码、Authorization header 或请求体。
+- 登录接口有进程内固定窗口限流，超过阈值返回 429 和 Retry-After；多副本部署必须改用共享限流存储或 API 网关。
+- Request ID、JSON 结构化访问日志和 1 MiB 请求体限制已加入。日志不应记录密码、Authorization header 或请求体。
 
 
 
@@ -144,7 +150,7 @@ go test ./internal/repository/mysql -run Integration -count=1
 | 能力 | 当前状态 | 说明 |
 |---|---|---|
 | bcrypt 密码哈希 | 已实现 | 不保存明文密码 |
-| 登录限流 | 已实现，单进程 | 每个客户端 IP 每分钟 5 次；多实例不共享 |
+| 登录限流 | 已实现，单进程 | 每个客户端 IP 每分钟 5 次；最多保留 10,000 个活跃客户端 key；多实例不共享 |
 | 密码修改 | 尚未实现 | 结业挑战要求自行实现并补测试 |
 | Token 撤销 | 尚未实现 | 当前短期 JWT 在过期前仍有效 |
 | Refresh Token | 尚未实现 | 后续需实现轮换和重放检测 |
