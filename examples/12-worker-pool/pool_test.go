@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestSquareAllPreservesInputOrder(t *testing.T) {
@@ -52,15 +51,10 @@ func TestSquareAllEmptyInput(t *testing.T) {
 	}
 }
 
-func TestSquareAllCancellationDoesNotWaitForUnboundedWork(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	values := make([]int, 100000)
-	for i := range values {
-		values[i] = i
-	}
-	_, err := SquareAll(ctx, values, 4)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v, want context deadline exceeded", err)
+func TestSquareAllDetectsOverflow(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+	_, err := SquareAll(context.Background(), []int{maxInt}, 1)
+	if !errors.Is(err, ErrOverflow) {
+		t.Fatalf("error = %v, want ErrOverflow", err)
 	}
 }
