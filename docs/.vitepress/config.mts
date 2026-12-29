@@ -23,7 +23,7 @@ export default defineConfig({
       { text: "阶段七：Go 后端开发", items: [{ text: "REST API 分层设计", link: "/backend/rest-api" }, { text: "数据库、缓存与认证", link: "/backend/data-auth" }] },
       { text: "阶段八：高级架构", items: [{ text: "架构模式与微服务", link: "/architecture/microservices" }, { text: "消息、事务与容错", link: "/architecture/resilience" }] },
       { text: "阶段九：底层原理与性能", items: [{ text: "GMP、GC 与内存", link: "/internals/runtime" }, { text: "性能分析与优化", link: "/internals/profiling" }] },
-      { text: "阶段十：综合项目", items: [{ text: "项目实战路线", link: "/projects/capstone" }, { text: "任务管理 CLI", link: "/projects/task-cli" }, { text: "Gin + MySQL 用户 API", link: "https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/13-user-api" }] },
+      { text: "阶段十：综合项目", items: [{ text: "项目实战路线", link: "/projects/capstone" }, { text: "用户 API 连续实验", link: "/projects/user-api-workshop" }, { text: "任务管理 CLI", link: "/projects/task-cli" }, { text: "Gin + MySQL 用户 API", link: "https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/13-user-api" }] },
       { text: "练习与参考", items: [{ text: "动手实验室", link: "/practice/labs" }, { text: "Go 工具链速查", link: "/reference/commands" }] }
     ],
     search: { provider: "local" },
