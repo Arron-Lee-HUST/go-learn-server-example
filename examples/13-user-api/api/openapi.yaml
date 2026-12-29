@@ -1,0 +1,121 @@
+openapi: 3.1.0
+info:
+  title: User API
+  version: 1.0.0
+  description: Teaching example for a layered Go REST API.
+servers:
+  - url: http://localhost:8080
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Process is alive
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Database is reachable
+        "503":
+          description: Database is unavailable
+  /api/v1/users:
+    post:
+      summary: Create a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserInput"
+      responses:
+        "201":
+          description: User created
+        "400":
+          description: Malformed JSON or missing fields
+        "409":
+          description: Email already exists
+        "422":
+          description: User data is invalid
+    get:
+      summary: List users
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        "200":
+          description: User page
+        "400":
+          description: Invalid pagination parameters
+  /api/v1/users/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      summary: Get a user
+      responses:
+        "200":
+          description: User found
+        "400":
+          description: Invalid ID
+        "404":
+          description: User not found
+    put:
+      summary: Replace a user's editable fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserInput"
+      responses:
+        "200":
+          description: User updated
+        "400":
+          description: Invalid request
+        "404":
+          description: User not found
+        "409":
+          description: Email already exists
+        "422":
+          description: User data is invalid
+    delete:
+      summary: Delete a user
+      responses:
+        "204":
+          description: User deleted
+        "400":
+          description: Invalid ID
+        "404":
+          description: User not found
+components:
+  schemas:
+    UserInput:
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    User:
+      type: object
+      required: [id, name, email, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        email: { type: string, format: email }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
