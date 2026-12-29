@@ -109,7 +109,8 @@ go test ./internal/repository/mysql -run MySQL -count=1
 | HTTP_READ_TIMEOUT | 5s | 请求读取超时 |
 | HTTP_WRITE_TIMEOUT | 10s | 响应写入超时 |
 | HTTP_IDLE_TIMEOUT | 60s | 空闲连接超时 |
-| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |\n| AUTO_MIGRATE | true | 是否在 API 启动时执行迁移；生产发布建议设为 false |
+| HTTP_SHUTDOWN_TIMEOUT | 10s | 优雅关闭等待时间 |
+| AUTO_MIGRATE | true | 是否在 API 启动时执行迁移；生产发布建议设为 false |
 | JWT_SECRET | 必填，至少 32 字节 | HS256 签名密钥；使用随机值，不得提交真实密钥 |
 | JWT_ISSUER | user-api | Token 签发方 |
 | JWT_AUDIENCE | user-api-client | Token 接收方 |
@@ -124,6 +125,7 @@ go test ./internal/repository/mysql -run MySQL -count=1
 - internal/handler：Gin HTTP 适配和错误映射。
 - internal/repository/mysql：SQL 实现与迁移。
 - internal/repository/mysql/migrations：带版本号的 up/down SQL，编译进程序并由 schema_migrations 记录。
+- cmd/migrate：独立的一次性数据库迁移命令。
 - internal/auth：bcrypt 密码哈希、JWT 签发/校验和认证用例。
 - api/openapi.yaml：HTTP API 契约，供前后端联调与接口评审。
 
