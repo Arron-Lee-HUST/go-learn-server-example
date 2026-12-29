@@ -52,6 +52,8 @@ paths:
       responses:
         "200": { description: Login successful and access token issued }
         "401": { description: Invalid credentials }
+        "413": { description: Request body too large }
+        "429": { description: Login rate limit exceeded; retry after the Retry-After header }
   /api/v1/users/{id}:
     parameters:
       - in: path
