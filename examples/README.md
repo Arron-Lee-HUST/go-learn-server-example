@@ -21,3 +21,24 @@ go run ./examples/05-task-cli -file /tmp/go-tasks.json done 1
 ~~~
 
 建议先运行，再修改输入和逻辑，观察输出变化。并发示例可额外执行 go run -race ./examples/03-concurrency；完整测试执行 go test ./...。
+
+
+## 并发、网络与 Runtime 实验
+
+```bash
+# 并发：安全计数、race、取消、死锁
+go run ./examples/06-concurrency-lab -mode safe
+go run -race ./examples/06-concurrency-lab -mode race
+go run ./examples/06-concurrency-lab -mode cancel
+go run ./examples/06-concurrency-lab -mode deadlock
+
+# TCP framing：长度前缀、碎片化读取与边界测试
+go run ./examples/07-network-framing
+go test -v ./examples/07-network-framing/...
+
+# Runtime：逃逸分析、GC 日志、pprof
+go build -gcflags="-m=2" ./examples/08-runtime-lab
+go run ./examples/08-runtime-lab
+```
+
+`race` 与 `deadlock` 是故意失败的教学模式，不应作为 CI 成功步骤。pprof 默认监听 127.0.0.1，切勿直接暴露到公网。
