@@ -325,3 +325,60 @@ nil slice 与非 nil 空 slice 不同。若 API 约定空数组，应初始化�
 - [ ] 能区分 nil slice 和空 slice。
 - [ ] 能解释 nil map 读取与写入的区别。
 - [ ] 知道 map 遍历顺序不稳定且普通 map 并发读写不安全。
+
+
+---
+
+## 11. 仓库代码对照：slice 与 map 不只是语法
+
+先运行 [examples/02-slices-maps](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/02-slices-maps)：
+
+```bash
+go run ./examples/02-slices-maps
+```
+
+阅读输出时不要只确认“程序没报错”，还要记录每一步的 len、cap 和元素变化。接着把切片容量分别改为 2、3、4，重复 append 并观察底层数组是否可能被复用。
+
+## 12. 三个必须亲手验证的细节
+
+### 12.1 删除 slice 元素
+
+```go
+func DeleteAt[T any](items []T, index int) ([]T, error) {
+    if index < 0 || index >= len(items) {
+        return items, fmt.Errorf("index %d out of range", index)
+    }
+    copy(items[index:], items[index+1:])
+    return items[:len(items)-1], nil
+}
+```
+
+这里使用 copy 向左覆盖，再缩短长度。若元素包含指针或大对象，是否还需要清理最后一个槽位以避免底层数组继续持有引用？请针对你的数据类型判断，而不是机械套用。
+
+### 12.2 map 查询的 comma-ok
+
+```go
+value, ok := scores["math"]
+if !ok {
+    // 键不存在
+}
+```
+
+不要仅用 `value == 0` 判断键不存在，因为 0 可能就是合法值。
+
+### 12.3 并发访问 map
+
+普通 map 不提供并发读写安全保证。多个 goroutine 访问共享 map 时，应使用 Mutex/RWMutex、单 goroutine 所有权模型，或经过测量后使用 sync.Map。sync.Map 不是普通 map 的无脑替代品。
+
+## 13. 独立编码任务
+
+实现一个内存排行榜：
+
+- 使用 map 维护用户 ID 到分数的映射。
+- 支持新增、更新、查询和删除。
+- 输出排行榜时转换为 slice，并按分数降序、ID 升序稳定排序。
+- 不存在的 ID 与分数为 0 必须能够区分。
+- 编写空数据、重复更新、删除不存在 ID 和相同分数排序测试。
+- 增加 benchmark，对比每次查询都排序与写入时维护有序结果的代价。
+
+验收：能够解释为什么 map 不能直接用于稳定分页；能够从零实现带边界测试的排行榜；能够说明并发访问时由谁拥有 map。
