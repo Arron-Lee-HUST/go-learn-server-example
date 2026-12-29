@@ -164,3 +164,54 @@ func TestWelcome(t *testing.T) {
 实现 Storage 接口，方法为 Save(key, value string) error 和 Load(key string) (string, error)。先做 MemoryStorage，再做 FileStorage；Service 只接收 Storage。为 key 不存在、覆盖写入、空 value 和文件读写失败编写测试。
 
 最终把 MemoryStorage 替换为 FileStorage，Service 源码不应发生变化。能够解释为什么这说明依赖被隔离，才算完成本课。
+
+
+---
+
+## 13. 从接口调用链理解依赖倒置
+
+接口不是为了让代码“看起来高级”。它解决的是：调用方只需要某种行为，却不应该绑定某个具体实现。
+
+仓库中的任务管理 CLI 提供了真实例子：`storage.Store` 描述 Load/Save 能力，`storage.JSONStore` 实现它，而 `main` 通过接口变量组装实现。阅读 [examples/05-task-cli](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/05-task-cli)，运行：
+
+```bash
+go test ./examples/05-task-cli/...
+```
+
+追踪这条依赖链：
+
+```text
+main ──依赖──> storage.Store（行为契约）
+                    ▲
+                    │ 实现
+             storage.JSONStore
+```
+
+这里接口由使用它的一方定义，而不是由实现方预先声明一份庞大的接口。若业务只需要 Load 和 Save，就不应要求实现者额外实现 Delete、ListAll、Close 等无关方法。
+
+## 14. nil interface 的经典陷阱
+
+接口值可以理解为“动态类型 + 动态值”。接口本身只有在动态类型和值都为空时才等于 nil：
+
+```go
+type MyError struct{}
+func (*MyError) Error() string { return "my error" }
+
+func bad() error {
+    var pointer *MyError
+    return pointer // 返回的 error 接口动态类型为 *MyError，接口本身不为 nil
+}
+```
+
+因此调用方可能看到 `err != nil`，即使内部指针为空。避免从函数返回“装着 nil 指针的接口”；更好的做法是在没有错误时直接 `return nil`。
+
+## 15. 接口设计练习的升级路线
+
+1. 先写一个直接依赖 JSONStore 的服务。
+2. 找出服务真正使用的行为，定义最小 Store 接口。
+3. 写 MemoryStore fake，测试服务不依赖文件系统。
+4. 将 JSONStore 换回去，确认业务服务代码无需修改。
+5. 使用编译期断言检查实现：`var _ Store = JSONStore{}`。
+6. 若接口只有一个实现且没有替换需求，重新评估是否真的需要接口。
+
+验收：能够解释接口值、隐式实现、方法集、nil interface 和依赖倒置；能够指出本项目中接口由谁定义、由谁实现，以及它隔离了哪一种变化。
