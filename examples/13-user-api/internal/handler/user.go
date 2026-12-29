@@ -6,11 +6,12 @@ import (
 	"strconv"
 
 	"example.com/user-api/internal/service"
+	"example.com/user-api/internal/auth"
 	"github.com/gin-gonic/gin"
 )
 
-type UserHandler struct { users *service.UserService }
-func NewUserHandler(users *service.UserService) *UserHandler { return &UserHandler{users:users} }
+type UserHandler struct { users *service.UserService; tokens *auth.TokenManager }
+func NewUserHandler(users *service.UserService, tokens *auth.TokenManager) *UserHandler { return &UserHandler{users:users,tokens:tokens} }
 
 type userRequest struct {
 	Name string `json:"name" binding:"required"`
@@ -28,8 +29,8 @@ func bindError(c *gin.Context, err error) {
 
 func (h *UserHandler) Register(r *gin.Engine) {
 	api := r.Group("/api/v1")
-	api.POST("/users", h.Create)
-	api.GET("/users", h.List)
+	api.Use(AuthRequired(h.tokens))
+	// User records are private: clients can only read, update or delete their own account.
 	api.GET("/users/:id", h.Get)
 	api.PUT("/users/:id", h.Update)
 	api.DELETE("/users/:id", h.Delete)
@@ -59,6 +60,7 @@ func (h *UserHandler) List(c *gin.Context) {
 }
 
 func (h *UserHandler) Get(c *gin.Context) {
+	if !requireOwner(c) { return }
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 { fail(c, http.StatusBadRequest, "INVALID_ID", "id must be a positive integer"); return }
 	user, err := h.users.Get(c.Request.Context(), id)
@@ -68,6 +70,7 @@ func (h *UserHandler) Get(c *gin.Context) {
 }
 
 func (h *UserHandler) Update(c *gin.Context) {
+	if !requireOwner(c) { return }
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 { fail(c, http.StatusBadRequest, "INVALID_ID", "id must be a positive integer"); return }
 	var req userRequest
@@ -81,6 +84,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 }
 
 func (h *UserHandler) Delete(c *gin.Context) {
+	if !requireOwner(c) { return }
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 { fail(c, http.StatusBadRequest, "INVALID_ID", "id must be a positive integer"); return }
 	if err := h.users.Delete(c.Request.Context(), id); errors.Is(err, service.ErrNotFound) { fail(c, http.StatusNotFound, "USER_NOT_FOUND", "user not found"); return } else if err != nil { fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"); return }
