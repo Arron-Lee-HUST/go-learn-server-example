@@ -1,18 +1,17 @@
-# HTTP 服务与客户端
+# HTTP 服务与客户端：从第一个 Handler 到可关闭的服务
 
-> 本课从 Go 标准库 net/http 开始，不依赖 Gin。学完后，你将理解 HTTP Handler、路由、请求与响应、客户端超时、响应体关闭、中间件、服务端超时和优雅关闭。掌握标准库后，再学习 Gin 会容易得多。
+本课先使用标准库 net/http 建立 HTTP 心智模型，再把相同概念迁移到 Gin。学习目标是理解请求如何进入 Handler、如何校验和返回 JSON、如何测试、如何控制超时与关闭服务。
 
-## 1. HTTP 在后端开发中的位置
+## 学习目标与先修知识
+先掌握函数、结构体、接口、JSON 和 Context。完成后能写一个小型 HTTP API，解释请求生命周期、测试 Handler、设置超时并优雅关闭。
 
-HTTP 是应用层请求—响应协议。客户端发出请求，服务端返回响应。浏览器、手机 App、其他后端服务和命令行工具都可以作为 HTTP 客户端。
+## 1. 一次 HTTP 请求包含什么
+请求由方法、URL、Header 和可选 Body 组成；响应由状态码、Header 和可选 Body 组成。Go 分别用 http.Request 和 http.Response 表达。客户端可以是浏览器、curl、手机 App 或另一个服务。
 
-一次请求包含方法、URL、请求头和可选请求体；响应包含状态码、响应头和可选响应体。Go 的 net/http 将这些概念映射为 `http.Request` 和 `http.Response`。
-
-## 2. 第一个 HTTP 服务
-
+## 2. 最小服务：先运行再修改
 创建 main.go：
 
-```go
+~~~go
 package main
 
 import (
@@ -22,153 +21,57 @@ import (
 )
 
 func main() {
-    http.HandleFunc("/hello", func(w http.ResponseWriter, r *http.Request) {
-        if r.Method != http.MethodGet {
-            http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-            return
-        }
+    mux := http.NewServeMux()
+    mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
         w.Header().Set("Content-Type", "text/plain; charset=utf-8")
         fmt.Fprintln(w, "Hello, HTTP!")
     })
 
     log.Println("listening on :8080")
-    log.Fatal(http.ListenAndServe(":8080", nil))
+    log.Fatal(http.ListenAndServe(":8080", mux))
 }
-```
+~~~
 
-运行 `go run .`，然后执行 `curl -i http://localhost:8080/hello`。
+运行 go run .，另开终端执行 curl -i http://localhost:8080/hello。然后把 GET 改成 POST，再用 GET 请求，观察路由不匹配的结果。
 
-逐行理解：
+## 3. Handler、HandlerFunc 与 ServeMux
+Handler 是拥有 ServeHTTP(ResponseWriter, *Request) 方法的接口。HandlerFunc 是适配器，可以把普通函数转成 Handler。ServeMux 根据方法和路径把请求分发给对应 Handler。Go 1.22 起标准路由支持 GET /users/{id} 和 r.PathValue("id")；项目应明确 Go 版本，不能假设旧版本支持这些语法。
 
-- `http.HandleFunc` 注册一个处理函数。
-- `http.ResponseWriter` 用于写响应头、状态码和响应体。
-- `*http.Request` 包含客户端请求信息。
-- `w.Header().Set` 设置响应头。
-- `fmt.Fprintln` 将内容写入响应体。
-- `http.ListenAndServe` 启动 HTTP 监听。
+## 4. 解析路径、查询和 JSON
+路径参数标识某个资源，例如 /users/42；查询参数用于筛选分页，例如 ?page=2；JSON Body 常用于创建和更新。查询值都是字符串，必须转换并校验范围。
 
-这里传入 nil 表示使用 DefaultServeMux（默认路由器）。真实项目通常显式创建自己的 ServeMux，避免全局默认路由器带来的隐式状态。
-
-## 3. Handler 与 HandlerFunc
-
-核心接口：
-
-```go
-type Handler interface {
-    ServeHTTP(ResponseWriter, *Request)
-}
-```
-
-任何实现了 ServeHTTP 方法的类型都能处理 HTTP 请求。
-
-```go
-type HelloHandler struct{}
-
-func (HelloHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-    fmt.Fprintln(w, "hello")
-}
-```
-
-`http.HandlerFunc` 是一个适配器，可以把普通函数转换为 Handler：
-
-```go
-func hello(w http.ResponseWriter, r *http.Request) {
-    fmt.Fprintln(w, "hello")
-}
-
-var handler http.Handler = http.HandlerFunc(hello)
-```
-
-理解 Handler 接口后，你就知道中间件为什么可以通过“接收一个 Handler，再返回一个 Handler”实现。
-
-## 4. 使用 ServeMux 注册路由
-
-Go 1.22 及以上版本的 ServeMux 支持更丰富的路由模式，例如方法和路径参数：
-
-```go
-mux := http.NewServeMux()
-mux.HandleFunc("GET /health", health)
-mux.HandleFunc("GET /users/{id}", getUser)
-```
-
-读取路径参数：
-
-```go
-func getUser(w http.ResponseWriter, r *http.Request) {
-    id := r.PathValue("id")
-    fmt.Fprintf(w, "user id: %s", id)
-}
-```
-
-若项目需要兼容更旧的 Go 版本，应按对应版本的路由能力设计，或选择成熟路由框架。不要把特定版本的 API 当成所有 Go 版本都存在。
-
-## 5. 解析请求
-
-### 5.1 方法与路径
-
-```go
-if r.Method != http.MethodPost {
-    http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-    return
-}
-fmt.Println(r.URL.Path)
-```
-
-路由层应明确允许的方法。对于不支持的方法返回 405，而不是把它当作资源不存在。
-
-### 5.2 查询参数
-
-```go
-page := r.URL.Query().Get("page")
-keyword := r.URL.Query().Get("keyword")
-```
-
-查询参数都是字符串。需要数字时使用 strconv 转换，并处理转换错误和范围校验。
-
-### 5.3 JSON 请求体
-
-```go
+~~~go
 type CreateUserRequest struct {
     Name string `json:"name"`
 }
 
-var req CreateUserRequest
-decoder := json.NewDecoder(r.Body)
-decoder.DisallowUnknownFields()
-if err := decoder.Decode(&req); err != nil {
-    http.Error(w, "invalid JSON", http.StatusBadRequest)
-    return
-}
-```
+func createUser(w http.ResponseWriter, r *http.Request) {
+    r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+    defer r.Body.Close()
 
-读取请求体后应限制最大体积，避免客户端发送无限大的 Body：
-
-```go
-r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-```
-
-还可以检查是否存在第二个 JSON 值，防止请求体尾部包含额外内容。校验 JSON 语法成功不代表业务数据合法，还需要字段和业务规则校验。
-
-## 6. 写出 JSON 响应
-
-```go
-func writeJSON(w http.ResponseWriter, status int, data any) {
-    w.Header().Set("Content-Type", "application/json; charset=utf-8")
-    w.WriteHeader(status)
-    if err := json.NewEncoder(w).Encode(data); err != nil {
-        // 状态码和部分响应可能已经写出，此时不能再假装能正常返回另一份响应。
-        log.Printf("encode response: %v", err)
+    var req CreateUserRequest
+    decoder := json.NewDecoder(r.Body)
+    decoder.DisallowUnknownFields()
+    if err := decoder.Decode(&req); err != nil {
+        http.Error(w, "invalid JSON", http.StatusBadRequest)
+        return
     }
+    if strings.TrimSpace(req.Name) == "" {
+        http.Error(w, "name is required", http.StatusUnprocessableEntity)
+        return
+    }
+    w.WriteHeader(http.StatusCreated)
+    _ = json.NewEncoder(w).Encode(map[string]string{"name": req.Name})
 }
-```
+~~~
 
-重要规则：通常应先设置 Header，再调用 WriteHeader，最后写 Body。第一次写响应体也可能隐式提交 200；提交状态码后不能再修改响应头。
+JSON 语法正确不等于业务合法。还要处理请求体大小、必填字段、长度和业务规则。
 
-## 7. HTTP 客户端
+## 5. 响应状态码和写入顺序
+先设置 Header，再 WriteHeader，最后写 Body。第一次写 Body 会隐式提交 200。状态码一旦提交，就不能再修改响应 Header。常见状态码：200 查询成功、201 创建成功、204 无响应体成功、400 请求格式错误、401 未认证、403 无权限、404 不存在、409 冲突、500 服务内部错误。
 
-最简单的 GET：
-
-```go
+## 6. 客户端：超时、状态码与响应体
+~~~go
 client := &http.Client{Timeout: 5 * time.Second}
 resp, err := client.Get("https://example.com")
 if err != nil {
@@ -176,75 +79,35 @@ if err != nil {
 }
 defer resp.Body.Close()
 
-body, err := io.ReadAll(resp.Body)
+if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+    return fmt.Errorf("unexpected status: %s", resp.Status)
+}
+body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 if err != nil {
     return err
 }
-fmt.Println(resp.StatusCode, string(body))
-```
+fmt.Println(string(body))
+~~~
 
-关键点：
+HTTP 404/500 通常不是 Client.Get 的 Go error；它们是已收到的 HTTP 响应，必须检查 StatusCode。复用 Client，关闭响应体，限制读取大小，并通过 NewRequestWithContext 传递取消信号。
 
-- 复用 http.Client，它内部管理连接复用。
-- 设置 Timeout，避免请求无限等待。
-- 检查请求错误。
-- 一定关闭 resp.Body，否则连接可能无法及时复用或资源无法释放。
-- HTTP 404/500 通常不会让 Client.Get 返回 error；它们是正常收到的 HTTP 响应，需要检查 StatusCode。
-- 读取响应体时应根据业务限制大小，避免无限制读入内存。
+## 7. 中间件：包装 Handler
+中间件接收一个 Handler 并返回另一个 Handler：
 
-### 7.1 使用 NewRequestWithContext
-
-```go
-ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-defer cancel()
-
-req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-if err != nil { return err }
-
-resp, err := client.Do(req)
-if err != nil { return err }
-defer resp.Body.Close()
-```
-
-context 可以让调用方取消请求或设置截止时间。调用结束后要执行 cancel，释放关联资源。
-
-## 8. 中间件：包装 Handler
-
-中间件通常定义为：
-
-```go
-type Middleware func(http.Handler) http.Handler
-```
-
-日志中间件：
-
-```go
+~~~go
 func logging(next http.Handler) http.Handler {
     return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
         start := time.Now()
         next.ServeHTTP(w, r)
-        log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
+        log.Printf("%s %s took %s", r.Method, r.URL.Path, time.Since(start))
     })
 }
-```
+~~~
 
-注册：
+常见用途是日志、request ID、认证、恢复、限流和 CORS。中间件不应承载订单、库存等业务规则。若要记录状态码，需要正确包装 ResponseWriter，不能只依赖简单示例。
 
-```go
-mux := http.NewServeMux()
-mux.HandleFunc("GET /health", health)
-handler := logging(mux)
-```
-
-多个中间件可以嵌套，执行顺序取决于组合顺序。常见中间件包括 request ID、认证、日志、恢复、限流和 CORS。
-
-注意：若要记录响应状态码，需要包装 ResponseWriter 并正确实现相关接口；不能简单假设所有 handler 都只使用 Write。
-
-## 9. 使用自定义 http.Server
-
-生产环境不要只依赖 ListenAndServe 的默认配置：
-
-```go
+## 8. 使用 http.Server 控制资源
+~~~go
 srv := &http.Server{
     Addr:              ":8080",
     Handler:           mux,
@@ -253,38 +116,14 @@ srv := &http.Server{
     WriteTimeout:      30 * time.Second,
     IdleTimeout:       60 * time.Second,
 }
-```
+~~~
 
-- ReadHeaderTimeout：读取请求头的最长时间。
-- ReadTimeout：读取整个请求（包括请求体）的时间预算。
-- WriteTimeout：响应写入超时。
-- IdleTimeout：Keep-Alive 空闲连接等待时间。
+超时应根据请求体大小、长轮询和业务时延制定。收到 SIGINT/SIGTERM 后调用 Shutdown，让新请求停止进入，并给处理中请求一个完成窗口；数据库、消息消费者和后台 goroutine 也要按顺序停止。
 
-超时配置要根据上传文件大小、长请求和业务响应特点制定。过短会误伤正常请求，过长会让慢客户端长期占用资源。
+## 9. 测试 Handler
+使用 httptest.NewRequest 创建请求，httptest.NewRecorder 接收响应，直接调用 mux.ServeHTTP，无需真实监听端口。测试应断言状态码、响应 Header 和 JSON 字段，而不只是字符串中包含某个词。
 
-## 10. 优雅关闭
-
-部署系统通常会向进程发送 SIGTERM。优雅关闭的目标是停止接收新请求，并给正在处理的请求一个完成窗口。
-
-```go
-ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-defer stop()
-
-go func() {
-    <-ctx.Done()
-    shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-    defer cancel()
-    if err := srv.Shutdown(shutdownCtx); err != nil {
-        log.Printf("graceful shutdown failed: %v", err)
-    }
-}()
-```
-
-服务关闭时还要考虑数据库连接池、消息消费者和后台 goroutine 的停止顺序。Shutdown 超时后可能需要调用 Close 强制关闭。
-
-## 11. 测试 HTTP Handler
-
-```go
+~~~go
 func TestHealth(t *testing.T) {
     mux := http.NewServeMux()
     mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -292,49 +131,45 @@ func TestHealth(t *testing.T) {
     })
 
     req := httptest.NewRequest(http.MethodGet, "/health", nil)
-    recorder := httptest.NewRecorder()
-    mux.ServeHTTP(recorder, req)
+    rec := httptest.NewRecorder()
+    mux.ServeHTTP(rec, req)
 
-    if recorder.Code != http.StatusNoContent {
-        t.Fatalf("got %d, want 204", recorder.Code)
+    if rec.Code != http.StatusNoContent {
+        t.Fatalf("status = %d, want 204", rec.Code)
     }
 }
-```
+~~~
 
-httptest 可以在进程内模拟请求，不需要真实监听端口。测试客户端行为时可使用 httptest.NewServer 创建临时服务。
+## 10. 从标准库迁移到 Gin
+Gin 只是路由、参数绑定、中间件等 HTTP 开发体验的封装，并不会替你设计业务架构。对应关系：
+- http.Handler / ServeMux 对应 Gin 的 Handler 和 Router。
+- r.URL.Query() 对应 c.Query() / c.DefaultQuery()。
+- JSON Decoder 对应 c.ShouldBindJSON()。
+- http.Error / JSON Encoder 对应 c.JSON()。
+- 自定义 Handler 包装对应 gin.HandlerFunc 与 c.Next()。
 
-## 12. 常见错误排查
+推荐先理解标准库的 Request/Response、状态码和 Context，再使用 Gin。绑定成功不代表业务校验完成；统一错误响应时优先用 ShouldBindJSON，由 Handler 控制错误格式。不要把 *gin.Context 传进 Service，应传 c.Request.Context()。
 
-- **请求返回 404**：确认路由路径、方法、尾部斜杠和路由器版本。
-- **请求返回 405**：路径可能存在，但方法不匹配。
-- **JSON 解码失败**：检查 Content-Type、JSON 语法、字段类型和请求体大小。
-- **客户端一直等待**：为 Client 和 Request Context 设置超时。
-- **连接无法复用**：确认响应体已关闭，必要时读完响应体。
-- **服务无法退出**：检查后台 goroutine、Shutdown context 和连接处理。
-- **响应头没有生效**：Header 必须在 WriteHeader 或写 Body 之前设置。
+## 11. 从一个 Handler 逐步扩展成 API
+按以下顺序完成，每一步都运行 curl 并写测试：
+1. GET /health：只返回 204。
+2. GET /users/{id}：解析正整数 ID；非法 ID 返回 400；不存在返回 404。
+3. POST /users：限制 Body 体积、解析 JSON、校验必填字段；成功返回 201。
+4. 抽出 writeJSON 和统一错误结构，避免每个 Handler 重复编码。
+5. 抽出 Service，让 Handler 不直接操作数据结构或数据库。
+6. 定义 Repository 接口，先使用内存实现。
+7. 增加日志、request ID 和认证中间件。
+8. 配置 http.Server 超时和 Shutdown。
+9. 使用 Gin 重写同样接口，对比两种实现。
 
-## 13. 练习与验收
+## 12. 排错清单
+- 404：检查路径、方法、路由注册和 Go 版本。
+- 405：路径存在但方法不匹配。
+- JSON 解析失败：检查 Content-Type、字段类型、Body 大小和多余内容。
+- 客户端卡住：检查 Client.Timeout、Request Context 和服务端依赖。
+- 连接不能复用：确认响应体关闭并按需读完。
+- Header 无效：确认在 WriteHeader/Body 之前设置。
+- 服务不能退出：检查 Shutdown deadline 和后台 goroutine。
 
-基础：
-1. 使用 net/http 实现 GET /hello 和 GET /health。
-2. 实现 GET /users/{id}，验证路径参数。
-3. 实现 POST /users，解析 JSON 并校验必填字段。
-
-进阶：
-1. 编写 JSON 响应辅助函数和日志中间件。
-2. 编写带超时的 HTTP 客户端，处理 404、500 和网络超时。
-3. 使用 httptest 为成功、非法参数和未知路由编写测试。
-
-工程：
-1. 用 http.Server 启动服务，配置超时和优雅关闭。
-2. 加入 request ID、请求体大小限制和结构化日志。
-3. 对客户端请求传递 context，验证取消行为。
-
-验收：
-- [ ] 能解释 Handler、HandlerFunc、ServeMux 的关系。
-- [ ] 能正确解析路径、查询参数和 JSON Body。
-- [ ] 能说明状态码提交后为何不能随意修改 Header。
-- [ ] 能复用 HTTP Client、设置超时并关闭响应体。
-- [ ] 能编写中间件并解释执行顺序。
-- [ ] 能配置服务端超时和优雅关闭。
-- [ ] 能使用 httptest 测试接口。
+## 验收
+能解释 Handler/HandlerFunc/ServeMux；能解析路径、查询和 JSON；能说明状态码和 Header 写入顺序；能正确设置客户端超时、检查 HTTP 状态码、关闭响应体；能编写中间件、测试接口和优雅关闭服务。
