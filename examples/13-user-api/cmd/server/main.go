@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"example.com/user-api/internal/config"
+	"example.com/user-api/internal/auth"
 	"example.com/user-api/internal/handler"
 	mysqlrepo "example.com/user-api/internal/repository/mysql"
 	"example.com/user-api/internal/service"
@@ -37,8 +38,12 @@ func main() {
 	if err := mysqlrepo.Migrate(startupCtx, db); err != nil { log.Fatalf("migrate database: %v", err) }
 
 	repository := mysqlrepo.NewUserRepository(db)
+	tokens, err := auth.NewTokenManager([]byte(cfg.JWTSecret), cfg.JWTIssuer, cfg.JWTAudience, cfg.JWTTTL)
+	if err != nil { log.Fatalf("configure JWT: %v", err) }
+	authService := auth.NewService(repository, tokens)
+	handler.NewAuthHandler(authService).Register(router)
 	userService := service.NewUserService(repository)
-	userHandler := handler.NewUserHandler(userService)
+	userHandler := handler.NewUserHandler(userService, tokens)
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	router := gin.New()
 	router.Use(handler.RequestID(), handler.AccessLog(logger), handler.MaxBodyBytes(1<<20), gin.Recovery())
