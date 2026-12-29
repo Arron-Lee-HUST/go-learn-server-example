@@ -92,3 +92,22 @@
 ## 学习节奏与验收
 
 建议每天 2 小时：30 分钟阅读概念，60 分钟编码实验，20 分钟独立练习，10 分钟复盘。每阶段至少完成一个可运行成果；验收时能够不看教程讲清原理、独立实现核心功能、覆盖边界条件，并通过 gofmt、go vet、go test。详细练习见[动手实验室](/practice/labs)，工具命令见[速查表](/reference/commands)。
+
+
+## 课程与可运行代码索引
+
+建议按课程顺序运行代码，不要跳过前置知识。仓库示例与主要知识点对应如下：
+
+| 示例目录 | 对应知识 | 推荐命令 |
+|---|---|---|
+| `examples/01-hello` | Go 程序入口、包声明、格式化输出 | `go run ./examples/01-hello` |
+| `examples/02-slices-maps` | 数组、slice、map、底层数组 | `go run ./examples/02-slices-maps` |
+| `examples/03-concurrency` | Goroutine、Channel 和基础同步 | `go run ./examples/03-concurrency` |
+| `examples/05-task-cli` | 结构体、接口、分层、JSON 持久化、测试 | `go test ./examples/05-task-cli/...` |
+| `examples/06-concurrency-lab` | Mutex、data race、取消、死锁 | `go test -race ./examples/06-concurrency-lab/...` |
+| `examples/07-network-framing` | TCP 字节流、长度前缀、半包和边界测试 | `go test ./examples/07-network-framing/...` |
+| `examples/08-runtime-lab` | 运行时信息、GC、逃逸分析、pprof | `go build -gcflags="-m=2" ./examples/08-runtime-lab` |
+| `examples/09-functions-packages` | 函数、多返回值、错误、package/module | `go test ./examples/09-functions-packages/...` |
+| `examples/10-struct-account` | 结构体封装、方法集、指针接收者、不变量 | `go test ./examples/10-struct-account/...` |
+
+示例不意味着该知识点已经穷尽。每个示例都应配合课程阅读、预测修改、补充失败路径和独立练习。完整命令及实验注意事项见[示例索引](https://github.com/Arron-Lee-HUST/go-learn-server-example/blob/feat/go-learning-roadmap/examples/README.md)。
