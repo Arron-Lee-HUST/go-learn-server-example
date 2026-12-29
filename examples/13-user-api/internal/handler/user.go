@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -20,6 +21,12 @@ type userRequest struct {
 type errorResponse struct { Code string `json:"code"`; Message string `json:"message"` }
 func fail(c *gin.Context, status int, code, message string) { c.JSON(status, errorResponse{Code:code, Message:message}) }
 
+func bindError(c *gin.Context, err error) {
+ var maxErr *http.MaxBytesError
+ if errors.As(err, &maxErr) { fail(c, http.StatusRequestEntityTooLarge, "BODY_TOO_LARGE", "request body exceeds 1 MiB"); return }
+ fail(c, http.StatusBadRequest, "INVALID_REQUEST", fmt.Sprintf("invalid request body: %v", err))
+}
+
 func (h *UserHandler) Register(r *gin.Engine) {
 	api := r.Group("/api/v1")
 	api.POST("/users", h.Create)
@@ -31,7 +38,7 @@ func (h *UserHandler) Register(r *gin.Engine) {
 
 func (h *UserHandler) Create(c *gin.Context) {
 	var req userRequest
-	if err := c.ShouldBindJSON(&req); err != nil { fail(c, http.StatusBadRequest, "INVALID_REQUEST", "name and email are required"); return }
+	if err := c.ShouldBindJSON(&req); err != nil { bindError(c, err); return }
 	user, err := h.users.Create(c.Request.Context(), req.Name, req.Email)
 	if errors.Is(err, service.ErrInvalidUser) { fail(c, http.StatusUnprocessableEntity, "INVALID_USER", "user data is invalid"); return }
 	if errors.Is(err, service.ErrEmailExists) { fail(c, http.StatusConflict, "EMAIL_EXISTS", "email already exists"); return }
