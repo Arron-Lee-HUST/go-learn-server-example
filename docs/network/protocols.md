@@ -55,3 +55,73 @@ RPC 将远程服务调用抽象成方法调用。gRPC 通常使用 Protocol Buff
 6. 对比 UDP 数据报与 TCP 字节流的行为。
 
 验收：能解释 TCP 为什么没有消息边界、实现一种 framing 协议、为连接添加超时，并说明重试与幂等的关系。
+
+## 9. TCP 消息边界实验：换行分隔协议
+
+TCP 是字节流，不保留一次 Write 对应一次 Read 的边界。新手最容易犯的错误是把 Read 的一次返回当作一条完整消息。先用换行符定义消息边界：
+
+~~~go
+conn, err := net.Dial("tcp", "127.0.0.1:9000")
+if err != nil {
+    return err
+}
+defer conn.Close()
+
+if _, err := io.WriteString(conn, "first message\nsecond message\n"); err != nil {
+    return err
+}
+reader := bufio.NewReader(conn)
+line, err := reader.ReadString('\n')
+if err != nil {
+    return err
+}
+fmt.Print(line)
+~~~
+
+服务端应使用 bufio.Reader.ReadString('\n') 或 Scanner 按行读取。真实协议必须限制单条消息最大长度，避免客户端永远不发换行导致缓冲区无限增长。
+
+## 10. 长度前缀协议的基本思路
+二进制协议常用固定宽度头部表示后续 payload 长度。接收方先 io.ReadFull 读取头部，再校验长度上限，最后读取完整 payload：
+
+~~~go
+var header [4]byte
+if _, err := io.ReadFull(conn, header[:]); err != nil {
+    return err
+}
+size := binary.BigEndian.Uint32(header[:])
+if size > 1<<20 {
+    return errors.New("message too large")
+}
+payload := make([]byte, size)
+if _, err := io.ReadFull(conn, payload); err != nil {
+    return err
+}
+~~~
+
+发送方必须使用相同字节序和长度单位。不要在分配内存前相信远端传来的长度；必须先做上限校验。
+
+## 11. UDP 与 TCP 的选择
+TCP 提供可靠、有序字节流，但需要应用层 framing；UDP 保留数据报边界，但可能丢包、乱序或重复。选择时先问业务能否容忍丢失、是否需要顺序、是否能自行处理重传和拥塞，而不是只比较性能。
+
+## 12. WebSocket 连接生命周期
+WebSocket 建立后双方都能主动发消息。除了消息读写，还必须设计：
+- Ping/Pong 心跳和失活连接清理。
+- 客户端断线重连及退避。
+- 消息最大长度和速率限制。
+- 慢客户端的背压策略。
+- 连接关闭时清理订阅和 goroutine。
+- 身份认证和每条消息的权限校验。
+
+不要为每个客户端创建无界发送队列；队列满时要有明确丢弃、断开或降级策略。
+
+## 13. RPC/gRPC 的契约思维
+RPC 把远程服务调用表示成方法，但网络错误仍然存在。gRPC 常用 Protocol Buffers 定义请求、响应和服务，再生成客户端与服务端代码。需要理解 deadline、取消、状态码、重试策略和流式调用。不要把 RPC 调用当作本地函数：它可能超时，也可能执行成功但响应丢失。
+
+## 14. 分步实验与验收
+基础：写 TCP Echo 服务端和客户端，给每个连接设置 deadline。
+
+进阶：实现换行协议，连续发送多条消息；再实现长度前缀协议，并测试 0 字节、最大长度、超过上限和半包读取。
+
+工程：为客户端增加 context deadline 和有限重试；为写操作设计幂等请求 ID；模拟客户端突然断开，确认服务端能清理连接。
+
+验收：能解释粘包拆包不是 TCP 传输错误，而是应用层消息边界问题；能实现一种 framing；能设置超时、限制消息大小，并说明 WebSocket 与 gRPC 的连接/调用生命周期。
