@@ -27,12 +27,18 @@ Service 只依赖自己使用的 Repository 接口，不依赖 Gin 或 SQL 驱�
 docker compose up -d mysql
 ```
 
-等待 MySQL 健康检查通过后启动服务：
+等待 MySQL 健康检查通过后启动服务。可以选择直接运行 Go 程序：
 
 ```bash
 export MYSQL_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseTime=true&charset=utf8mb4'
 go mod tidy
 go run ./cmd/server
+```
+
+也可以直接用 Compose 同时构建并启动 API 与 MySQL：
+
+```bash
+docker compose up --build -d
 ```
 
 服务启动时会检查数据库连接并自动应用幂等初始化迁移。生产环境应把迁移作为独立发布步骤，不应让多个服务副本同时竞争执行迁移。
