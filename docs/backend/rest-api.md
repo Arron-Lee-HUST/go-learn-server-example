@@ -1417,3 +1417,72 @@ MYSQL_TEST_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseT
 7. 增加用户身份与资源归属检查；不能把“知道用户 ID”当成授权。
 
 **验收门槛：** 能从空环境启动 MySQL 和 API；能通过 curl 完成创建、列表、详情、更新、删除；能解释一次请求的完整调用链；能独立增加一个字段并同步修改领域对象、迁移、Repository、Service、Handler 和测试；能区分单元测试与真实数据库集成测试。
+
+---
+## 20. 从零实现具备认证能力的用户 API：迁移、密码与 JWT
+
+本节按实现顺序学习，不要只阅读最终代码。完整参考工程位于 [examples/13-user-api](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/13-user-api)。
+
+### 20.1 账号数据模型与密码存储
+
+用户表新增 password_hash 字段。数据库只保存 bcrypt 哈希，不保存明文密码。哈希不是加密，没有解密过程；bcrypt 会自动生成并保存 salt，应用不需要自己拼接 salt。密码应设置合理长度边界，避免过短密码和超出 bcrypt 输入上限的密码。
+
+注册流程：规范化姓名和邮箱、校验字段、生成 bcrypt 哈希、插入数据库、返回不含 password_hash 的 User DTO。不能把密码哈希字段直接序列化给客户端。
+
+### 20.2 版本化数据库迁移
+
+迁移目录按版本组织：
+
+~~~text
+migrations/
+  001_create_users.up.sql
+  001_create_users.down.sql
+  002_add_password_hash.up.sql
+  002_add_password_hash.down.sql
+~~~
+
+迁移器创建 schema_migrations 表，按版本排序，跳过已经登记的版本，执行 up SQL 后登记版本。重复启动不能重复应用已登记的迁移。
+
+**MySQL DDL 的事务边界必须理解清楚。** CREATE TABLE、ALTER TABLE、DROP TABLE 等 DDL 通常会隐式提交。不能把 DDL 放进 sql.Tx 后就声称整个迁移可以事务回滚。如果 DDL 成功而版本登记失败，schema 可能已经改变，必须先检查真实结构再处理。down migration 可能删除数据，只能在隔离测试库演练；生产环境应优先设计备份和向前修复策略。
+
+练习：迁移执行两次，版本记录数量不变；rollback 一次，password_hash 列消失；再次 migrate，列重新出现。
+
+### 20.3 并发唯一约束
+
+先查询邮箱是否存在，再插入，不能保证唯一。两个并发请求可能同时查询到“不存在”。最终约束必须由数据库 UNIQUE KEY 保证，应用层把唯一键冲突转换成稳定的业务错误。
+
+练习：对同一邮箱并发发起 8 次注册，验收必须恰好一次成功，其余请求收到重复邮箱错误。
+
+### 20.4 登录与账号枚举防护
+
+登录查询账号并验证 bcrypt 哈希。邮箱不存在和密码错误必须返回相同的 HTTP 401 与相同的错误消息，避免攻击者通过响应差异枚举有效邮箱。日志不能记录密码、密码哈希、Authorization 请求头或请求体。
+
+### 20.5 JWT 的组成与验证
+
+JWT 常见形式为 header.payload.signature。本项目使用 HS256。验证时不能只解码 payload，必须验证签名、算法、issuer、audience、iat 和 exp。密钥从环境变量读取，至少 32 字节，不得硬编码到源码、Dockerfile 或提交到 Git。Access Token 采用短有效期；生产系统还需要 refresh token、密钥轮换和撤销策略。
+
+### 20.6 认证与资源授权
+
+认证回答“你是谁”，授权回答“你能操作什么”。JWT 验证成功不代表用户可以访问任意用户 ID。本项目要求 token subject 与路径用户 ID 一致。无 token、伪造 token、过期 token 返回 401；访问他人资源返回 404，减少资源枚举信息。
+
+练习：创建 Alice 和 Bob 两个账号。Alice 的 token 访问 Alice 资料应成功，访问 Bob 资料必须失败。不能只测试缺少 token，还要测试合法 token 访问不属于自己的资源。
+
+### 20.7 Request ID、日志和请求体上限
+
+每个请求都应有 Request ID。服务端可以接收长度受限的上游 ID，也可以生成随机 ID，并在响应头返回。结构化访问日志记录 method、path、status、duration 和 request_id。请求体大小限制必须在 JSON 解析前设置，超限返回 413；不要把注册和登录请求体写入日志。
+
+### 20.8 独立验收清单
+
+- [ ] 空数据库首次迁移成功，重复迁移不会重复执行。
+- [ ] 隔离测试库可以验证 down migration；理解 MySQL DDL 的事务边界。
+- [ ] 数据库保存 bcrypt 哈希，不保存明文密码。
+- [ ] 重复邮箱并发注册只允许一个成功。
+- [ ] 不存在账号和错误密码返回相同认证错误。
+- [ ] JWT 签名、issuer、audience、过期时间均经过验证。
+- [ ] 无 token、伪造 token、过期 token 均返回 401。
+- [ ] 合法 token 不能访问其他用户资源。
+- [ ] 请求体超过 1 MiB 返回 413。
+- [ ] 日志包含 Request ID，但不包含密码、token 和请求体。
+- [ ] 缺少配置、端口越界、非正 timeout 和弱 JWT secret 会在启动时失败。
+
+完成这些练习后，再继续研究 refresh token、RBAC、审计日志、限流和多因素认证。不要把本教学项目描述为已经具备完整生产级身份安全能力。
