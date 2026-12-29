@@ -1,11 +1,18 @@
 import { defineConfig } from "vitepress"
+import "./theme/custom.css"
 
 export default defineConfig({
   title: "Go 从 0 到 100",
-  description: "面向 Go 初学者的系统化学习路线：教程、代码 Demo、练习与项目实战。",
+  description: "从 Go 语言零基础到生产级后端工程：系统教程、可运行 Demo、项目实战与阶段验收。",
   base: "/go-learn-server-example/",
+  cleanUrls: true,
   themeConfig: {
-    nav: [{ text: "学习路线", link: "/roadmap" }, { text: "开始学习", link: "/beginner/01-environment" }],
+    nav: [
+      { text: "学习路线", link: "/roadmap" },
+      { text: "动手实验", link: "/practice/labs" },
+      { text: "项目实战", link: "/projects/task-cli" },
+      { text: "开始学习", link: "/beginner/01-environment" }
+    ],
     sidebar: [
       { text: "学习导航", items: [{ text: "路线总览", link: "/roadmap" }, { text: "学习方法与验收", link: "/study-guide" }] },
       { text: "阶段一：Go 入门", items: [{ text: "环境与第一个程序", link: "/beginner/01-environment" }, { text: "变量、类型与流程控制", link: "/beginner/02-types-control" }, { text: "函数与包", link: "/beginner/03-functions-packages" }] },
@@ -17,10 +24,11 @@ export default defineConfig({
       { text: "阶段七：Go 后端开发", items: [{ text: "REST API 分层设计", link: "/backend/rest-api" }, { text: "数据库、缓存与认证", link: "/backend/data-auth" }] },
       { text: "阶段八：高级架构", items: [{ text: "架构模式与微服务", link: "/architecture/microservices" }, { text: "消息、事务与容错", link: "/architecture/resilience" }] },
       { text: "阶段九：底层原理与性能", items: [{ text: "GMP、GC 与内存", link: "/internals/runtime" }, { text: "性能分析与优化", link: "/internals/profiling" }] },
-      { text: "阶段十：综合项目", items: [{ text: "项目实战路线", link: "/projects/capstone" }] }
+      { text: "阶段十：综合项目", items: [{ text: "项目实战路线", link: "/projects/capstone" }, { text: "任务管理 CLI", link: "/projects/task-cli" }] },
+      { text: "练习与参考", items: [{ text: "动手实验室", link: "/practice/labs" }, { text: "Go 工具链速查", link: "/reference/commands" }] }
     ],
     search: { provider: "local" },
     socialLinks: [{ icon: "github", link: "https://github.com/Arron-Lee-HUST/go-learn-server-example" }],
-    footer: { message: "循序渐进，动手实践。", copyright: "Go 从 0 到 100" }
+    footer: { message: "Learn deeply. Build confidently. Ship responsibly.", copyright: "Go 从 0 到 100 · 持续迭代" }
   }
 })
