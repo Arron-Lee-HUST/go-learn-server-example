@@ -114,3 +114,149 @@ JWT 通常由 Header、Payload 和 Signature 构成。Payload 是编码而非加
 工程：签发短期 JWT；实现认证中间件；增加角色或资源归属校验；覆盖缺少令牌、签名错误、过期、用户禁用和越权等测试。
 
 验收：能解释唯一约束与并发竞争、事务边界、缓存失效、密码哈希与 JWT 签名的区别；能够完成注册、登录、受保护接口和关键安全测试。
+
+
+---
+
+## 15. MySQL 从建表到 Repository：逐步完成数据层
+
+### 15.1 先写迁移，再写 Go 代码
+
+创建 `migrations/001_create_users.sql`：
+
+```sql
+CREATE TABLE users (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(80) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+字段长度、字符集和排序规则应按业务确定。邮箱唯一约束由数据库最终保证；应用层“先查再插”只能改善错误提示，无法阻止并发请求同时通过预检查。
+
+迁移应当版本化、可审计，并在 CI 中对空数据库执行。不要让应用每次启动都随意执行不可控的建表语句。
+
+### 15.2 创建连接池并验证连接
+
+使用 `database/sql` 管理连接池。MySQL 驱动需要单独引入；驱动注册后，`sql.Open` 通常只创建池句柄，并不保证已经连接成功，因此还要使用带超时的 `PingContext`。
+
+```go
+db, err := sql.Open("mysql", dsn)
+if err != nil {
+    return nil, fmt.Errorf("open mysql: %w", err)
+}
+
+db.SetMaxOpenConns(25)
+db.SetMaxIdleConns(10)
+db.SetConnMaxLifetime(30 * time.Minute)
+db.SetConnMaxIdleTime(5 * time.Minute)
+
+pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+defer cancel()
+if err := db.PingContext(pingCtx); err != nil {
+    _ = db.Close()
+    return nil, fmt.Errorf("ping mysql: %w", err)
+}
+```
+
+以上数字只是演示值，不是生产推荐值。连接池最大连接数还要考虑服务副本数：多个实例的连接池总和不能超过数据库可用连接预算。
+
+### 15.3 参数化 SQL 与错误映射
+
+正确：
+
+```go
+row := db.QueryRowContext(ctx,
+    "SELECT id, name, email FROM users WHERE id = ?",
+    id,
+)
+```
+
+错误：
+
+```go
+query := "SELECT id, name, email FROM users WHERE id = " + rawID
+```
+
+用户输入绝不能通过字符串拼接进入 SQL。对动态排序字段，使用白名单映射：
+
+```go
+sortColumns := map[string]string{
+    "created_at": "created_at",
+    "name":       "name",
+}
+column, ok := sortColumns[input.Sort]
+if !ok {
+    return ErrInvalidSort
+}
+query := "SELECT id, name, email FROM users ORDER BY " + column + " LIMIT ?"
+```
+
+白名单值来自程序常量，不是用户原始文本。数据库的 `sql.ErrNoRows` 应转换为仓储语义错误，例如 `ErrNotFound`；不要把 SQL 驱动错误文本直接返回客户端。
+
+### 15.4 事务的正确边界
+
+事务应围绕一个必须整体成功或失败的业务操作，而不是围绕每一条 SQL 单独开启。基本结构：
+
+```go
+tx, err := db.BeginTx(ctx, nil)
+if err != nil {
+    return fmt.Errorf("begin transaction: %w", err)
+}
+defer tx.Rollback()
+
+if _, err := tx.ExecContext(ctx, queryA, argA); err != nil {
+    return fmt.Errorf("write first record: %w", err)
+}
+if _, err := tx.ExecContext(ctx, queryB, argB); err != nil {
+    return fmt.Errorf("write second record: %w", err)
+}
+if err := tx.Commit(); err != nil {
+    return fmt.Errorf("commit transaction: %w", err)
+}
+return nil
+```
+
+即使 Commit 成功后调用 Rollback，通常也只会得到事务已结束的错误；defer Rollback 是为了保证中途 return 时释放未提交事务。不要在事务里执行长时间 HTTP 请求或等待用户输入，否则会长期占用数据库连接和锁。
+
+## 16. MySQL 集成测试的设计
+
+集成测试应覆盖：
+
+- 唯一邮箱重复插入，数据库返回冲突。
+- 两条写操作中第二条失败，第一条也被回滚。
+- 不存在的 ID 返回仓储级 ErrNotFound。
+- 分页查询具有稳定排序，翻页不重复或遗漏。
+- 数据库不可用或连接超时时，错误能正确向上返回。
+- 并发创建同一邮箱时，最终只有一条记录成功。
+
+每个测试使用独立数据库或唯一测试数据，并在结束时清理。不要依赖测试执行顺序，也不要把测试连接字符串写死在代码中。CI 中应启动专用 MySQL 服务并等待健康检查通过后再执行迁移和测试。
+
+## 17. Redis Cache Aside：把一致性边界讲清楚
+
+Cache Aside 读流程：
+
+1. 根据业务键查询缓存。
+2. 命中则返回。
+3. 未命中则查询数据库。
+4. 数据存在时回填缓存并设置 TTL。
+5. 数据不存在时也要考虑短 TTL 的空值缓存，避免穿透。
+
+写流程通常先提交数据库，再删除缓存。若删除缓存失败，数据库已更新但缓存仍可能旧值；因此要有日志、重试或消息补偿机制。缓存不是权威数据源，缓存不可用时系统应按业务要求降级，而不是把缓存错误伪装成“数据不存在”。
+
+## 18. 数据安全验收
+
+- [ ] 所有 SQL 值参数化，动态标识符使用白名单。
+- [ ] 唯一性由数据库约束兜底。
+- [ ] 事务覆盖完整业务原子操作。
+- [ ] 数据库错误被映射为领域错误。
+- [ ] DSN、密码、Token 不进入日志。
+- [ ] 密码只存专用密码哈希，不存明文。
+- [ ] JWT 验证签名算法、issuer、audience、过期时间和 subject。
+- [ ] 认证通过后仍检查资源归属和角色权限。
+- [ ] 集成测试使用独立数据库，绝不连接生产库。
