@@ -42,3 +42,17 @@ go run ./examples/08-runtime-lab
 ```
 
 `race` 与 `deadlock` 是故意失败的教学模式，不应作为 CI 成功步骤。pprof 默认监听 127.0.0.1，切勿直接暴露到公网。
+
+
+## 基础语法与领域建模实验
+
+```bash
+# 函数、多返回值、package/module、错误处理
+go test ./examples/09-functions-packages/...
+go run ./examples/09-functions-packages/cmd/demo add 12 5
+
+# 结构体、私有字段、指针接收者与业务不变量
+go test ./examples/10-struct-account/...
+```
+
+这两个示例分别对应[函数与包课程](/beginner/03-functions-packages)和[结构体与方法课程](/syntax/struct-methods)。请先阅读课程，再运行代码；不要只把示例当成答案。
