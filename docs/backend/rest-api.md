@@ -1346,3 +1346,74 @@ case <-ctx.Done():
 - README 能让另一位开发者从零启动 MySQL、执行迁移、运行测试和启动服务。
 
 完成后再增加认证、Redis 和消息队列。不要在基础 API 尚未稳定时一次性引入所有中间件。
+
+
+## 15. 完整多文件工程：Gin + MySQL 用户 API
+
+前面的章节逐步解释了 HTTP、Gin 和分层职责。现在运行完整项目：[examples/13-user-api](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/13-user-api)。它是独立 Go Module，包含进程入口、配置、领域实体、Gin Handler、Service、Repository、MySQL 迁移和测试。
+
+### 15.1 从空环境启动
+
+需要 Go 1.24+ 和 Docker Compose：
+
+```bash
+cd examples/13-user-api
+docker compose up -d mysql
+export MYSQL_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseTime=true&charset=utf8mb4'
+go mod tidy
+go run ./cmd/server
+```
+
+服务启动时会检查数据库连通性、设置连接池并应用初始化表结构。生产部署应将迁移作为单独发布步骤，并使用有版本记录的迁移工具，避免多个副本同时竞争执行迁移。
+
+### 15.2 API 验收路径
+
+```bash
+curl -i http://localhost:8080/health/live
+curl -i http://localhost:8080/health/ready
+curl -i -X POST http://localhost:8080/api/v1/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Alice","email":"alice@example.com"}'
+curl -i 'http://localhost:8080/api/v1/users?page=1&page_size=10'
+curl -i http://localhost:8080/api/v1/users/1
+curl -i -X PUT http://localhost:8080/api/v1/users/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Alice Updated","email":"alice@example.com"}'
+curl -i -X DELETE http://localhost:8080/api/v1/users/1
+```
+
+### 15.3 请求链路与依赖方向
+
+- Handler 只依赖 Service，并把 HTTP 输入输出转换成普通 Go 值。
+- Service 定义它需要的 Repository 接口，并负责字段规范化、业务校验和分页边界。
+- MySQL Repository 实现接口，使用 `ExecContext`、`QueryContext`、`QueryRowContext` 和 SQL 参数占位符。
+- `domain.User` 不需要知道 Gin 或 MySQL 驱动。
+- 入口 `main` 负责组装数据库连接、Repository、Service、Handler，并管理 HTTP Server 生命周期。
+
+### 15.4 测试分层
+
+```bash
+# 无需数据库：Service 与 Handler 测试
+go test ./...
+go test -race ./...
+go vet ./...
+
+# 真实 MySQL 集成测试
+docker compose up -d mysql
+MYSQL_TEST_DSN='user_api:local-user-password@tcp(127.0.0.1:3307)/user_api?parseTime=true&charset=utf8mb4' \
+  go test ./internal/repository/mysql -run Integration -count=1
+```
+
+没有设置 `MYSQL_TEST_DSN` 时，数据库集成测试会明确 Skip，而不是假装完成数据库验证。CI 会启动 MySQL 8.4 并执行真实集成测试。
+
+### 15.5 独立扩展与验收
+
+1. 为列表增加 email 过滤和稳定排序；动态排序字段必须来自白名单，不能拼接任意用户输入。
+2. 增加分页参数越界测试，并为空列表定义一致响应。
+3. 增加更新时邮箱冲突的集成测试，验证数据库唯一约束是并发下的最终保护。
+4. 把初始化 SQL 改成带版本记录的迁移流程，并设计升级与回滚策略。
+5. 为 Repository 注入数据库故障，验证错误链正确且 Handler 不泄漏 SQL 细节。
+6. 增加请求体大小限制、request ID 和结构化日志。
+7. 增加用户身份与资源归属检查；不能把“知道用户 ID”当成授权。
+
+**验收门槛：** 能从空环境启动 MySQL 和 API；能通过 curl 完成创建、列表、详情、更新、删除；能解释一次请求的完整调用链；能独立增加一个字段并同步修改领域对象、迁移、Repository、Service、Handler 和测试；能区分单元测试与真实数据库集成测试。
