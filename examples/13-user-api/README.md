@@ -35,7 +35,7 @@ go mod tidy
 go run ./cmd/server
 ```
 
-也可以直接用 Compose 同时构建并启动 API 与 MySQL：
+也可以直接用 Compose 同时构建并启动 API 与 MySQL（Compose 中的 JWT 密钥仅用于本地演示）：
 
 ```bash
 docker compose up --build -d
