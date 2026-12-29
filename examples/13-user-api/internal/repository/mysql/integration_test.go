@@ -1,0 +1,34 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"example.com/user-api/internal/domain"
+	"example.com/user-api/internal/service"
+	_ "github.com/go-sql-driver/mysql"
+)
+
+func TestMySQLUserRepositoryIntegration(t *testing.T) {
+	dsn:=os.Getenv("MYSQL_TEST_DSN")
+	if dsn=="" { t.Skip("set MYSQL_TEST_DSN to run MySQL integration tests") }
+	db,err:=sql.Open("mysql",dsn);if err!=nil{t.Fatal(err)}
+	defer db.Close()
+	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+	if err:=db.PingContext(ctx);err!=nil{t.Fatal(err)}
+	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}
+	repo:=NewUserRepository(db)
+	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
+	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
+	if err!=nil{t.Fatal(err)}
+	defer db.ExecContext(context.Background(),"DELETE FROM users WHERE id = ?",created.ID)
+	got,err:=repo.GetByID(ctx,created.ID);if err!=nil{t.Fatal(err)}
+	if got.Email!=email{t.Fatalf("email=%q want %q",got.Email,email)}
+	if _,err:=repo.Create(ctx,domain.User{Name:"Duplicate",Email:email});err!=service.ErrEmailExists{t.Fatalf("duplicate error=%v",err)}
+	if err:=repo.Delete(ctx,created.ID);err!=nil{t.Fatal(err)}
+	if _,err:=repo.GetByID(ctx,created.ID);err!=service.ErrNotFound{t.Fatalf("missing error=%v",err)}
+}
