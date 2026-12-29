@@ -173,3 +173,87 @@ Gin 只是路由、参数绑定、中间件等 HTTP 开发体验的封装，并�
 
 ## 验收
 能解释 Handler/HandlerFunc/ServeMux；能解析路径、查询和 JSON；能说明状态码和 Header 写入顺序；能正确设置客户端超时、检查 HTTP 状态码、关闭响应体；能编写中间件、测试接口和优雅关闭服务。
+
+---
+
+## 13. HTTP Server 生命周期与超时配置
+
+`http.Server` 的零值超时通常意味着不设相应时间限制。生产服务不能只依赖默认值，应结合业务请求大小、上传需求和下游调用时间预算明确配置：
+
+```go
+server := &http.Server{
+    Addr:              ":8080",
+    Handler:           mux,
+    ReadHeaderTimeout: 5 * time.Second,
+    ReadTimeout:       15 * time.Second,
+    WriteTimeout:      30 * time.Second,
+    IdleTimeout:       60 * time.Second,
+    MaxHeaderBytes:    1 << 20,
+}
+```
+
+这些参数含义不同：
+
+- ReadHeaderTimeout：读取请求头允许的最长时间，防止慢速发送 Header。
+- ReadTimeout：读取整个请求（包括 Body）的时间上限。
+- WriteTimeout：响应写入的时间上限。
+- IdleTimeout：Keep-Alive 空闲连接等待下一请求的时间。
+- MaxHeaderBytes：请求头允许占用的最大字节数。
+
+若接口允许较大的上传 Body，需要结合请求体大小限制、读取时间和反向代理配置一起设计，不能简单把所有超时设成极大值。
+
+## 14. 优雅关闭的完整顺序
+
+收到 SIGINT/SIGTERM 后，建议按以下顺序：
+
+1. 停止接受新连接和新请求。
+2. 在限定时间内等待正在处理的请求完成。
+3. 停止后台 worker，并等待它们退出。
+4. 关闭数据库连接池、消息消费者等外部资源。
+5. 记录超时关闭或未完成任务。
+
+`Server.Shutdown(ctx)` 会尝试优雅关闭 HTTP 服务，但不会自动停止你自己创建的 goroutine，也不会自动关闭数据库连接。每类资源都必须由创建它的生命周期管理者负责释放。
+
+## 15. HTTP 客户端：超时、状态码与 Body 关闭
+
+```go
+client := &http.Client{Timeout: 5 * time.Second}
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+if err != nil {
+    return err
+}
+response, err := client.Do(request)
+if err != nil {
+    return fmt.Errorf("request upstream: %w", err)
+}
+defer response.Body.Close()
+
+if response.StatusCode < 200 || response.StatusCode >= 300 {
+    return fmt.Errorf("upstream returned status %d", response.StatusCode)
+}
+```
+
+`Client.Do` 在 HTTP 4xx/5xx 时通常不会返回 Go error；它会返回 Response。调用方必须检查状态码。响应体必须关闭；若需要连接复用，通常还应读取并丢弃剩余 Body，但必须限制读取大小，避免无界消耗。
+
+## 16. 中间件的执行顺序
+
+中间件通常通过包装 Handler 实现。若 A 包裹 B，则请求先经过 A，再经过 B；响应返回时顺序相反。顺序会影响 request ID、日志和 panic 恢复：
+
+```text
+Request ID → Recovery → Access Log → Authentication → Router
+```
+
+Recovery 应能捕获下游 Handler 的 panic；日志中间件应记录最终状态码。若 ResponseWriter 被包装，还要考虑是否需要透传 Flusher、Hijacker、Pusher 等接口，否则 WebSocket 或流式响应可能被破坏。
+
+## 17. 可运行验收路线
+
+沿用本章的逐步 API 练习，并把以下场景做成测试：
+
+- 错误 HTTP 方法返回 405，而不是 404。
+- 非法 JSON、未知字段、超大 Body 返回明确 4xx。
+- 客户端 Context 取消后，下游操作能感知取消。
+- 上游返回 500 时，客户端代码不会把它当作网络连接错误。
+- 服务收到 SIGTERM 后停止监听并在 deadline 内退出。
+- 所有成功和失败路径都关闭 Response Body。
+
+验收时提交 curl 命令、httptest 测试、服务关闭日志和一次超时实验记录。
