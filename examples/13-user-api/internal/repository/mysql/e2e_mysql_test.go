@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"example.com/user-api/internal/auth"
-	"example.com/user-api/internal/domain"
 	"example.com/user-api/internal/handler"
 	"example.com/user-api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -60,5 +59,4 @@ func TestMySQLHTTPRegistrationLoginAndOwnership(t *testing.T) {
 	foreign:=httptest.NewRecorder()
 	req=httptest.NewRequest(http.MethodGet,fmt.Sprintf("/api/v1/users/%d",userID),nil);req.Header.Set("Authorization","Bearer "+foreignToken);router.ServeHTTP(foreign,req)
 	if foreign.Code!=http.StatusNotFound{t.Fatalf("cross-account status=%d want 404",foreign.Code)}
-	_ = domain.User{}
 }
