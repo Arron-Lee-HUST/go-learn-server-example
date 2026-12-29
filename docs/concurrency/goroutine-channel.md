@@ -165,3 +165,43 @@ go test -race ./examples/06-concurrency-lab/...
 4. `deadlock` 故意向没有接收者的无缓冲 channel 发送，观察运行时堆栈。实验会以非零状态退出，这是预期结果。
 
 **关键验收：** 不只要复现，还要能修复 race；为每个 goroutine 写出正常退出和取消退出条件；说明为什么 deadlock 实验不能放入常规成功型 CI。
+
+
+## 10. 完整工程实验：有界 Worker Pool
+
+课程配套项目：[examples/12-worker-pool](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/12-worker-pool)。
+
+在仓库根目录执行：
+
+```bash
+go test ./examples/12-worker-pool/...
+go test -race ./examples/12-worker-pool/...
+```
+
+这个实现不仅演示“启动几个 goroutine”，还明确处理了任务池的生命周期：
+
+- **有界并发**：worker 数量由参数决定，输入再多也不会为每个任务创建一个 goroutine。
+- **背压**：jobs 和 results 使用无缓冲 channel，生产者与消费者必须协作推进。
+- **取消传播**：生产者和 worker 都监听 Context；调用方取消后，不会继续无限发送任务。
+- **错误传播**：输入非法或结果溢出会返回可通过 `errors.Is` 判断的错误，并触发任务池取消。
+- **关闭顺序**：生产者负责关闭 jobs；协调 goroutine 等待所有 worker 退出后关闭 results。
+- **结果顺序**：每个结果携带输入索引，消费者按原位置写入，不能假设并发完成顺序与输入顺序一致。
+- **退出保证**：主流程持续接收 results，直到 worker 全部结束，再统一返回；不能遇到第一个错误就直接离开并遗留阻塞发送者。
+
+### 10.1 按调用链阅读
+
+1. 从 `SquareAll` 入口看参数校验与派生 Context。
+2. 阅读 worker 闭包，标记每个阻塞点及其退出分支。
+3. 阅读 producer，解释取消时为什么能停止提交剩余任务。
+4. 阅读 WaitGroup 协调代码，解释 results 由谁关闭、何时关闭。
+5. 阅读结果收集循环，说明为什么错误后仍要继续接收，直到 channel 关闭。
+
+### 10.2 独立改造任务
+
+- 将平方函数抽成可注入函数，让测试能构造慢任务和指定失败。
+- 增加任务级 deadline，并区分单个任务超时与整批任务取消。
+- 增加有界缓冲队列，测量队列容量对吞吐量和内存的影响。
+- 设计“部分成功”返回策略：哪些任务成功、哪些失败，如何表达结果。
+- 用 benchmark 比较串行、1/2/4/8 worker 的吞吐量，不能预设 worker 越多越快。
+
+**验收标准：** 能画出 producer → jobs → workers → results → collector 的数据流；能指出每个 channel 的唯一关闭责任；能证明正常、任务失败和外部取消三条路径都会等待 worker 退出；能解释任务池如何限制并发和形成背压。
