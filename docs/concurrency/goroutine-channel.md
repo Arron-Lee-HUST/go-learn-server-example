@@ -144,3 +144,24 @@ func main() {
 4. 工程扩展：加入 context 取消、每个任务超时、最大队列长度和单测。
 
 验收：画出任务流向图，说明每个 channel 谁发送、谁接收、谁关闭；证明成功和取消路径下所有 goroutine 都会退出。
+
+## 9. 仓库实验：亲手制造竞争、死锁与取消
+
+本课对应的可运行代码位于 [examples/06-concurrency-lab](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/06-concurrency-lab)。在仓库根目录执行：
+
+```bash
+go run ./examples/06-concurrency-lab -mode safe
+go run -race ./examples/06-concurrency-lab -mode race
+go run ./examples/06-concurrency-lab -mode cancel
+go run ./examples/06-concurrency-lab -mode deadlock
+go test -race ./examples/06-concurrency-lab/...
+```
+
+建议严格按顺序观察：
+
+1. `safe` 应输出 80000。把 Mutex 的 Lock/Unlock 注释掉，再运行 race detector。
+2. `race` 故意对共享整数执行无同步的 `count++`。阅读报告中的 goroutine 创建栈、冲突读写位置，不能只看最终计数值。
+3. `cancel` 观察 worker 如何通过 `ctx.Done()` 退出，以及主 goroutine 如何等待它退出。
+4. `deadlock` 故意向没有接收者的无缓冲 channel 发送，观察运行时堆栈。实验会以非零状态退出，这是预期结果。
+
+**关键验收：** 不只要复现，还要能修复 race；为每个 goroutine 写出正常退出和取消退出条件；说明为什么 deadlock 实验不能放入常规成功型 CI。
