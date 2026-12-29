@@ -129,3 +129,141 @@ Race detector 只能发现测试执行路径中实际发生的数据竞争，不
 6. 写下测试无法覆盖的风险，以及下一步集成测试方案。
 
 验收：能独立写出表驱动测试，区分单元测试与集成测试，使用 fake 隔离依赖，并解释 benchmark 指标。
+
+---
+
+## 10. 把测试写成可执行的行为规格
+
+测试首先是对外可观察行为的描述，不是对实现细节的逐行检查。一个好的测试回答三个问题：
+
+1. 在什么前置条件下执行？
+2. 执行了什么动作？
+3. 结果必须满足什么可观察条件？
+
+例如测试创建用户时，不应该只断言某个私有 map 长度变成 1；更重要的是断言创建返回的用户 ID、邮箱规范化结果，以及重复邮箱会返回可识别错误。
+
+### 10.1 Arrange、Act、Assert
+
+```go
+func TestAccountWithdraw(t *testing.T) {
+    // Arrange：准备一个余额为 100 的账户。
+    account := newTestAccount(t, 100)
+
+    // Act：取款 40。
+    err := account.Withdraw(40)
+
+    // Assert：操作成功且余额为 60。
+    if err != nil {
+        t.Fatalf("Withdraw() error = %v, want nil", err)
+    }
+    if got, want := account.Balance(), int64(60); got != want {
+        t.Fatalf("Balance() = %d, want %d", got, want)
+    }
+}
+```
+
+Arrange / Act / Assert 不是 Go 语法，而是一种组织测试的方式。每个测试尽量只验证一个行为，失败时读者能快速定位原因。
+
+### 10.2 表驱动测试的边界
+
+表驱动测试适合“相同动作、不同输入”的场景；若不同用例需要完全不同的准备流程，拆成多个测试反而更清楚。不要为了表驱动而把测试写成复杂的通用测试框架。
+
+子测试名应说明业务场景，例如“空标题”“邮箱重复”“余额不足”，而不是简单叫 case1、case2。
+
+### 10.3 测试错误语义，不要比较错误字符串
+
+```go
+if !errors.Is(err, ErrNotFound) {
+    t.Fatalf("err = %v, want ErrNotFound", err)
+}
+```
+
+错误文案可能为了可读性改变，错误语义不应依赖字符串。对于携带字段的自定义错误，可使用 `errors.As` 提取类型并检查字段。
+
+## 11. Fake、Stub、Mock 的选择
+
+- **Fake**：一个可工作的简化实现，例如内存 Repository。适合验证业务逻辑。
+- **Stub**：返回预先设定结果的替身，适合模拟下游失败、超时或特定响应。
+- **Mock**：除返回结果外，还验证调用次数、参数或调用顺序。只在交互本身是契约时使用。
+
+优先选择最简单的测试替身。不要为了测试一个 Service，就给每个函数都造接口；只有当依赖边界需要替换或隔离时，接口才有价值。
+
+## 12. HTTP、文件和时间的确定性测试
+
+### 12.1 HTTP Handler
+
+使用 `httptest.NewRequest` 和 `httptest.NewRecorder`，不需要占用真实端口。对每个 Handler 至少验证状态码、响应体结构、Content-Type 和错误路径。若 Handler 依赖 Service，应通过构造函数注入 fake，而不是直接连接数据库。
+
+### 12.2 文件系统
+
+使用 `t.TempDir()` 创建临时目录。测试结束后 Go 自动清理目录，不要把测试数据写进仓库根目录或用户真实目录。
+
+### 12.3 时间与随机性
+
+如果业务依赖“当前时间”，把时钟作为依赖注入；测试使用固定时间。若依赖随机 ID，注入可控生成器或在测试中验证格式与唯一性，不要用 `time.Sleep` 等待某个时刻“碰巧发生”。
+
+## 13. 并发测试与 race detector
+
+并发测试需要明确同步点。不要用 Sleep 猜测另一个 goroutine 已经运行；用 channel、WaitGroup 或同步原语建立确定顺序。运行：
+
+```bash
+go test -race ./...
+```
+
+Race detector 只能发现实际执行路径上发生的数据竞争。它不是形式化证明：没有报告不代表所有输入和调度下都安全。关键共享状态应同时通过设计审查、压力测试和竞态检测。
+
+## 14. Fuzz 测试：让工具寻找边界输入
+
+Go 原生支持 fuzzing。下面示例验证输入解析函数不会因为任意字符串而 panic：
+
+```go
+func FuzzParsePositiveID(f *testing.F) {
+    f.Add("1")
+    f.Add("0")
+    f.Add("-3")
+    f.Add("not-a-number")
+
+    f.Fuzz(func(t *testing.T, raw string) {
+        id, err := ParsePositiveID(raw)
+        if err == nil && id <= 0 {
+            t.Fatalf("successful parse returned non-positive ID: %d", id)
+        }
+    })
+}
+```
+
+运行 `go test -fuzz=FuzzParsePositiveID -fuzztime=30s ./path/to/package`。Fuzz 测试适合解析器、编码器、协议帧和复杂输入校验；断言必须描述永远成立的性质，而不是只检查几个固定答案。
+
+## 15. Benchmark：测量前先明确问题
+
+基准测试应避免把准备数据的时间混进被测操作：
+
+```go
+func BenchmarkBuildIndex(b *testing.B) {
+    input := makeInput(10000)
+    b.ReportAllocs()
+    b.ResetTimer()
+    for i := 0; i < b.N; i++ {
+        _ = BuildIndex(input)
+    }
+}
+```
+
+常用命令：
+
+```bash
+go test -run '^$' -bench BenchmarkBuildIndex -benchmem -count=5 ./...
+go test -run '^$' -bench BenchmarkBuildIndex -cpuprofile cpu.out ./path/to/package
+go tool pprof cpu.out
+```
+
+比较两组结果时，固定 Go 版本、硬件、输入规模和运行参数。benchmark 不是线上性能的替代品，也不要因为某次结果快了几个百分点就立即引入复杂优化。
+
+## 16. 课程配套实验与验收
+
+- [calculator 包测试](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/09-functions-packages)：表驱动测试、错误语义断言。
+- [Account 领域模型测试](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/10-struct-account)：状态转换与非法输入。
+- [并发故障实验](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/06-concurrency-lab)：race detector 与取消路径。
+- [TCP framing 实验](https://github.com/Arron-Lee-HUST/go-learn-server-example/tree/feat/go-learning-roadmap/examples/07-network-framing)：协议边界和截断输入。
+
+最终验收：独立为一个 Service 编写 fake、表驱动测试、Handler httptest、依赖失败测试和 benchmark；能解释哪些行为由单元测试验证、哪些必须由集成测试验证，以及测试覆盖不到的风险是什么。
