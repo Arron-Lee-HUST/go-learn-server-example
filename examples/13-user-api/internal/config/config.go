@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,11 @@ func Load() (Config, error) {
 	if raw := os.Getenv("HTTP_IDLE_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.IdleTimeout=d }
 	if raw := os.Getenv("HTTP_SHUTDOWN_TIMEOUT"); raw != "" { d, err := time.ParseDuration(raw); if err != nil { return Config{}, err }; cfg.ShutdownTimeout=d }
 	if raw := os.Getenv("HTTP_PORT"); raw != "" { port, err := strconv.Atoi(raw); if err != nil || port < 1 || port > 65535 { return Config{}, errors.New("HTTP_PORT must be between 1 and 65535") }; cfg.Addr = ":"+raw }
+	for name, value := range map[string]time.Duration{
+		"HTTP_READ_TIMEOUT":cfg.ReadTimeout, "HTTP_WRITE_TIMEOUT":cfg.WriteTimeout,
+		"HTTP_IDLE_TIMEOUT":cfg.IdleTimeout, "HTTP_SHUTDOWN_TIMEOUT":cfg.ShutdownTimeout,
+	} { if value <= 0 { return Config{}, errors.New(name+" must be greater than zero") } }
+	if strings.TrimSpace(cfg.Addr)=="" { return Config{}, errors.New("HTTP_ADDR must not be empty") }
 	return cfg, nil
 }
 func env(key, fallback string) string { if value := os.Getenv(key); value != "" { return value }; return fallback }
