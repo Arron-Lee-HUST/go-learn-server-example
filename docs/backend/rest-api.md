@@ -1193,3 +1193,156 @@ curl -i http://localhost:8080/api/v1/users/999
 - 对重复邮箱、非法输入、未知 ID 和并发创建写测试。
 
 验收时请展示 curl 命令、测试结果、目录结构和一张调用链图。只有能解释每一层为何存在，并能在不看答案时重写核心流程，才算真正掌握。
+
+
+---
+
+## 17. 从教学单文件迁移到真正的多层工程
+
+前面的单文件版本用于理解请求链路；真实项目需要把变化原因不同的代码分开。推荐先按职责拆分，而不是一开始就复制大型企业模板。
+
+```text
+user-api/
+├── go.mod
+├── cmd/server/main.go
+├── internal/
+│   ├── domain/user.go
+│   ├── repository/user.go
+│   ├── repository/mysql/user.go
+│   ├── service/user.go
+│   ├── handler/user.go
+│   └── config/config.go
+├── migrations/
+│   └── 001_create_users.sql
+├── Dockerfile
+├── compose.yaml
+└── README.md
+```
+
+依赖方向应当是：
+
+```text
+HTTP Handler → UserService → UserRepository（接口）
+                                  ▲
+                                  │ 实现
+                             MySQLRepository
+```
+
+领域层不应该 import Gin、MySQL 驱动或 HTTP 状态码。Service 不应该知道请求 JSON 的字段名；Handler 不应该拼 SQL 或直接操作 map。
+
+### 17.1 让 Context 从 HTTP 边界贯穿到数据库
+
+接口定义：
+
+```go
+type UserRepository interface {
+    Create(ctx context.Context, user User) (User, error)
+    FindByID(ctx context.Context, id int64) (User, error)
+    List(ctx context.Context, limit, offset int) ([]User, error)
+}
+```
+
+Service 同样接收 Context：
+
+```go
+func (s *UserService) Create(ctx context.Context, input CreateUserInput) (User, error) {
+    normalized := normalizeUser(input)
+    if err := validateUser(normalized); err != nil {
+        return User{}, err
+    }
+    return s.users.Create(ctx, normalized)
+}
+```
+
+Handler 传入 `r.Context()`。Repository 将它传给 `QueryContext`、`ExecContext` 或 `BeginTx`。这样客户端断开或请求 deadline 到达时，数据库调用才有机会停止等待。
+
+### 17.2 MySQL Repository 的基本实现
+
+```go
+func (r *MySQLUserRepository) Create(ctx context.Context, user User) (User, error) {
+    result, err := r.db.ExecContext(ctx,
+        `INSERT INTO users (name, email) VALUES (?, ?)`,
+        user.Name, user.Email,
+    )
+    if err != nil {
+        return User{}, fmt.Errorf("insert user: %w", err)
+    }
+
+    id, err := result.LastInsertId()
+    if err != nil {
+        return User{}, fmt.Errorf("read inserted user id: %w", err)
+    }
+    user.ID = id
+    return user, nil
+}
+```
+
+问号占位符由 MySQL 驱动绑定参数，不能把用户输入拼接进 SQL。动态排序字段不能作为普通参数绑定，应通过白名单把客户端可选值映射为固定 SQL 列名。
+
+### 17.3 sql.DB 是连接池句柄，不是一条连接
+
+`sql.DB` 是并发安全的连接池管理对象。启动时创建一次并复用；不要每个请求调用 `sql.Open`。配置最大打开连接数、最大空闲连接数、连接最大生命周期和空闲时间，并结合数据库服务端连接上限与实例副本数计算。
+
+启动后调用 `PingContext` 验证连接。关闭时调用 `db.Close()` 释放池中资源。连接池参数没有适用于所有系统的固定答案，应通过数据库容量、请求并发和连接等待指标调整。
+
+### 17.4 优雅关闭：不要只调用 router.Run
+
+```go
+server := &http.Server{
+    Addr:              cfg.HTTPAddr,
+    Handler:           router,
+    ReadHeaderTimeout: 5 * time.Second,
+    ReadTimeout:       15 * time.Second,
+    WriteTimeout:      30 * time.Second,
+    IdleTimeout:       60 * time.Second,
+}
+
+serveErr := make(chan error, 1)
+go func() {
+    serveErr <- server.ListenAndServe()
+}()
+
+select {
+case err := <-serveErr:
+    if err != nil && !errors.Is(err, http.ErrServerClosed) {
+        return fmt.Errorf("serve HTTP: %w", err)
+    }
+case <-ctx.Done():
+    shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+    defer cancel()
+    if err := server.Shutdown(shutdownCtx); err != nil {
+        _ = server.Close()
+        return fmt.Errorf("shutdown HTTP: %w", err)
+    }
+}
+```
+
+这里的 `ctx` 应来自 `signal.NotifyContext`。真实项目还要在 HTTP 停止接收请求后停止后台 worker，最后关闭数据库连接。若 Shutdown 超时，必须定义剩余任务的处理策略，而不是无限等待。
+
+## 18. 测试分层：每层验证不同的风险
+
+| 测试类型 | 依赖 | 应验证什么 |
+|---|---|---|
+| Domain 单元测试 | 无外部依赖 | 不变量、状态转换、错误语义 |
+| Service 单元测试 | Fake Repository | 用例编排、冲突处理、错误传播 |
+| Handler 测试 | Fake Service + httptest | 状态码、请求解析、响应契约 |
+| Repository 集成测试 | 真实 MySQL | SQL、唯一约束、事务、分页 |
+| 进程集成测试 | 临时端口 + MySQL | 启动、健康检查、SIGTERM、资源释放 |
+
+不要用 mock 代替所有数据库测试。唯一索引冲突、事务隔离和驱动行为必须通过真实 MySQL 验证。集成测试使用专用数据库，测试前迁移、测试后清理；绝不能指向生产数据库。
+
+## 19. 本课最终工程验收
+
+从空目录完成一个用户 API，至少满足：
+
+- 创建、查询、列表分页三个接口。
+- Email 唯一性由数据库唯一索引兜底。
+- Handler、Service、Repository 分层，Service 不依赖 Gin。
+- 所有数据库操作支持 Context。
+- SQL 参数化，列表排序字段走白名单。
+- Repository 有 MySQL 集成测试；Service 和 Handler 有独立测试。
+- HTTP Server 设置超时并响应 SIGTERM。
+- 关闭顺序为停止 HTTP 接入、等待请求和 worker、关闭数据库。
+- README 能让另一位开发者从零启动 MySQL、执行迁移、运行测试和启动服务。
+
+完成后再增加认证、Redis 和消息队列。不要在基础 API 尚未稳定时一次性引入所有中间件。
