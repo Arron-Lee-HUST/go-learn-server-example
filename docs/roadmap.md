@@ -109,5 +109,8 @@
 | `examples/08-runtime-lab` | 运行时信息、GC、逃逸分析、pprof | `go build -gcflags="-m=2" ./examples/08-runtime-lab` |
 | `examples/09-functions-packages` | 函数、多返回值、错误、package/module | `go test ./examples/09-functions-packages/...` |
 | `examples/10-struct-account` | 结构体封装、方法集、指针接收者、不变量 | `go test ./examples/10-struct-account/...` |
+| `examples/11-testing-lab` | 表驱动测试、httptest、Fuzz、Benchmark | `go test ./examples/11-testing-lab/...` |
+| `examples/12-worker-pool` | 有界并发、取消、错误传播、生命周期 | `go test -race ./examples/12-worker-pool/...` |
+| `examples/13-user-api` | Gin、分层 REST API、MySQL、集成测试 | `cd examples/13-user-api && go test ./...` |
 
 示例不意味着该知识点已经穷尽。每个示例都应配合课程阅读、预测修改、补充失败路径和独立练习。完整命令及实验注意事项见[示例索引](https://github.com/Arron-Lee-HUST/go-learn-server-example/blob/feat/go-learning-roadmap/examples/README.md)。
