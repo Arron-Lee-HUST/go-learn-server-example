@@ -1,16 +1,253 @@
 # 同步原语与并发安全
 
-## WaitGroup
-WaitGroup 等待一组 goroutine 完成。调用 `Add` 应在启动 goroutine 前完成，避免计数竞争。
+> 本课目标：理解多个 goroutine 同时访问数据时为什么会产生竞态，掌握 WaitGroup、Mutex、RWMutex、Once、Cond、atomic 和 race detector，并学会根据共享状态选择同步方案。
 
-## Mutex 与 RWMutex
-Mutex 保护临界区；RWMutex 适合读多写少且读操作确实可并发的场景。锁的持有范围应尽量小。
+## 1. 并发为什么需要同步
 
-## 原子操作
-`sync/atomic` 提供基础类型原子操作。原子操作适合简单状态，不应将复杂不变量拆成多个互不关联的原子变量。
+并发程序中，多个 goroutine 可能同时执行。如果它们只读取不可变数据，通常不需要锁；如果多个 goroutine 同时修改同一份数据，或一个读取另一个正在修改的数据，就需要同步。
 
-## 竞态检测
-使用 `go test -race ./...` 检测数据竞争。检测通过不代表逻辑必然正确，但能发现大量共享内存问题。
+```go
+var count int
 
-## 练习与验收
-实现并发安全计数器，分别用 Mutex 和 atomic 实现，并使用 race detector 验证。
+func increment() {
+    count++ // 不是一个不可分割的原子操作
+}
+```
+
+count++ 通常包含读取、加一、写回多个步骤。两个 goroutine 可能同时读取旧值，最终只增加一次，这就是数据竞争可能导致的丢失更新。
+
+**数据竞争（data race）** 指多个 goroutine 并发访问同一内存位置，至少一个是写操作，并且没有正确同步。数据竞争会导致未定义的程序逻辑结果，不能依赖某次运行恰好正确。
+
+## 2. WaitGroup：等待一组任务结束
+
+```go
+var wg sync.WaitGroup
+
+for i := 0; i < 3; i++ {
+    wg.Add(1) // 在启动 goroutine 前增加计数
+    go func(id int) {
+        defer wg.Done()
+        fmt.Println("worker", id)
+    }(i)
+}
+
+wg.Wait()
+fmt.Println("all workers finished")
+```
+
+- Add(n)：增加等待计数。
+- Done()：计数减一，通常用 defer 保证执行。
+- Wait()：阻塞，直到计数归零。
+
+常见错误：在 goroutine 内部才 Add，主 goroutine 可能先执行 Wait 并看到计数为 0。应在启动任务前 Add。
+
+WaitGroup 应在一组任务生命周期内使用，不要复制正在使用的 WaitGroup。
+
+## 3. Mutex：互斥锁
+
+```go
+type Counter struct {
+    mu    sync.Mutex
+    value int
+}
+
+func (c *Counter) Inc() {
+    c.mu.Lock()
+    defer c.mu.Unlock()
+    c.value++
+}
+
+func (c *Counter) Value() int {
+    c.mu.Lock()
+    defer c.mu.Unlock()
+    return c.value
+}
+```
+
+Lock 获得锁；如果锁已被其他 goroutine 持有，当前 goroutine 会等待。Unlock 释放锁。
+
+使用原则：
+
+- 保护共享状态的所有相关读写。
+- 锁住尽可能小的临界区。
+- Lock 后确保所有路径都会 Unlock，常用 defer。
+- 不要在持锁期间做慢网络请求或等待用户输入。
+- 不要复制包含 Mutex 的结构体。
+- Mutex 不是可重入锁，同一个 goroutine 重复 Lock 可能死锁。
+
+## 4. RWMutex：读写锁
+
+当读操作很多、写操作较少时，可以考虑 RWMutex：
+
+```go
+type ConfigStore struct {
+    mu sync.RWMutex
+    values map[string]string
+}
+
+func (s *ConfigStore) Get(key string) (string, bool) {
+    s.mu.RLock()
+    defer s.mu.RUnlock()
+    value, ok := s.values[key]
+    return value, ok
+}
+
+func (s *ConfigStore) Set(key, value string) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.values[key] = value
+}
+```
+
+多个读锁可以同时持有；写锁需要独占。RWMutex 并不一定比 Mutex 快，它有额外管理成本，而且写锁等待会影响后续读者。必须通过 benchmark 测量后再决定。
+
+## 5. Once：只初始化一次
+
+```go
+var once sync.Once
+var client *http.Client
+
+func HTTPClient() *http.Client {
+    once.Do(func() {
+        client = &http.Client{Timeout: 5 * time.Second}
+    })
+    return client
+}
+```
+
+Once 常用于延迟初始化。Do 中的函数只会被执行一次，即使多个 goroutine 同时调用也一样。Once 一旦完成就不会重置，因此不适合需要周期性重新加载的配置。
+
+## 6. Cond：条件变量
+
+Cond 用于等待某个条件成立。它通常与 Mutex 一起使用：
+
+```go
+mu := sync.Mutex{}
+cond := sync.NewCond(&mu)
+ready := false
+
+go func() {
+    mu.Lock()
+    ready = true
+    cond.Signal()
+    mu.Unlock()
+}()
+
+mu.Lock()
+for !ready {
+    cond.Wait()
+}
+mu.Unlock()
+```
+
+Wait 会释放关联锁并挂起 goroutine，唤醒后重新获得锁。必须使用 for 循环重新检查条件，而不是 if，因为被唤醒不代表条件一定仍成立。
+
+日常业务中，channel 往往更直观；Cond 适合需要等待复杂共享条件的场景。
+
+## 7. atomic：原子操作
+
+```go
+type AtomicCounter struct {
+    value atomic.Int64
+}
+
+func (c *AtomicCounter) Inc() {
+    c.value.Add(1)
+}
+
+func (c *AtomicCounter) Value() int64 {
+    return c.value.Load()
+}
+```
+
+原子操作由运行时和 CPU 提供支持，适合简单独立状态，例如计数器、标志位和指针交换。
+
+不要把多个原子变量当成一个整体事务。如果业务不变量涉及多个字段，需要 Mutex 或更高层的同步设计。
+
+## 8. channel 与锁怎么选
+
+- channel 适合 goroutine 之间传递任务和结果、协调生命周期。
+- Mutex 适合保护共享数据结构。
+- atomic 适合简单、独立的原子状态。
+- WaitGroup 适合等待一组任务完成。
+- Once 适合一次性初始化。
+
+“不要通过共享内存通信，而要通过通信共享内存”是 Go 常见的设计建议，但不是要求任何共享数据都必须改成 channel。选择最简单、可读、可验证的方案。
+
+## 9. 死锁与锁顺序
+
+死锁是多个 goroutine 永久等待彼此释放资源。典型情况：
+
+- 同一个 Mutex 被重复 Lock。
+- goroutine 等待 channel 接收，但没有发送者。
+- goroutine 等待 WaitGroup 归零，但某条路径漏掉 Done。
+- 多把锁以不同顺序获取，形成循环等待。
+
+如果需要同时获取两把锁，所有代码路径应遵守一致的锁顺序。复杂锁设计应优先考虑是否能重构为单一所有者 goroutine 或减少共享状态。
+
+## 10. race detector
+
+运行：
+
+```bash
+go test -race ./...
+go run -race .
+```
+
+race detector 会在运行时检测执行过程中观察到的数据竞争。它不能证明程序绝对没有竞态：没有执行到的代码路径就无法检测。因此需要覆盖高并发场景和关键分支。
+
+## 11. 一个并发安全计数器练习
+
+分别实现：
+1. 普通 int + Mutex。
+2. atomic.Int64。
+3. 对比两者在多个 goroutine 并发增加时的正确性与 benchmark。
+
+测试思路：
+
+```go
+func TestCounterConcurrent(t *testing.T) {
+    var counter Counter
+    const workers = 100
+    const loops = 1000
+
+    var wg sync.WaitGroup
+    for i := 0; i < workers; i++ {
+        wg.Add(1)
+        go func() {
+            defer wg.Done()
+            for j := 0; j < loops; j++ {
+                counter.Inc()
+            }
+        }()
+    }
+    wg.Wait()
+
+    if got, want := counter.Value(), workers*loops; got != want {
+        t.Fatalf("got %d, want %d", got, want)
+    }
+}
+```
+
+## 12. 常见问题排查
+
+- 程序卡住：查看 goroutine stack dump，检查锁、channel 和 WaitGroup。
+- race detector 报告：根据读写栈定位共享变量，统一加锁或改为消息传递。
+- 加了 RWMutex 反而变慢：读写比例、临界区长度和锁竞争可能不适合 RWMutex。
+- WaitGroup 永远不结束：检查是否每个 Add 都有对应 Done，是否有提前 return。
+- atomic 仍然出错：业务状态可能跨多个变量，单个字段原子化不能保证整体一致性。
+
+## 13. 练习与验收
+
+基础：实现并发计数器和并发安全 map。
+进阶：实现一个固定大小 worker pool，支持关闭和等待任务完成。
+工程：实现可取消的并发任务组，确保错误发生时其他任务能退出，并用 race detector 验证。
+
+验收清单：
+- [ ] 能解释 data race 和 lost update。
+- [ ] 能正确使用 WaitGroup，理解 Add 应在启动 goroutine 前调用。
+- [ ] 能使用 Mutex/RWMutex 保护共享状态。
+- [ ] 能说明 Once、Cond 和 atomic 的适用场景。
+- [ ] 能判断 channel 与锁的选择。
+- [ ] 能识别常见死锁原因。
+- [ ] 能使用 go test -race ./... 并分析报告。
