@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -38,8 +39,9 @@ func main() {
 	repository := mysqlrepo.NewUserRepository(db)
 	userService := service.NewUserService(repository)
 	userHandler := handler.NewUserHandler(userService)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.Use(handler.RequestID(), handler.AccessLog(logger), handler.MaxBodyBytes(1<<20), gin.Recovery())
 	router.GET("/health/live", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status":"alive"}) })
 	router.GET("/health/ready", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
