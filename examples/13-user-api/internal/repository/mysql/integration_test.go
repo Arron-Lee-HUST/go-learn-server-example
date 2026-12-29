@@ -2,7 +2,7 @@ package mysql
 
 import (
 	"context"
-	"database/sql"
+	"database/sql"\n\t"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -20,7 +20,7 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	defer db.Close()
 	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
 	if err:=db.PingContext(ctx);err!=nil{t.Fatal(err)}
-	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}
+	if err:=Migrate(ctx,db);err!=nil{t.Fatal(err)}\n\tif err:=Migrate(ctx,db);err!=nil{t.Fatalf("migration should be repeatable: %v",err)}
 	repo:=NewUserRepository(db)
 	email:=fmt.Sprintf("integration-%d@example.com",time.Now().UnixNano())
 	created,err:=repo.Create(ctx,domain.User{Name:"Integration",Email:email})
@@ -28,7 +28,7 @@ func TestMySQLUserRepositoryIntegration(t *testing.T) {
 	defer db.ExecContext(context.Background(),"DELETE FROM users WHERE id = ?",created.ID)
 	got,err:=repo.GetByID(ctx,created.ID);if err!=nil{t.Fatal(err)}
 	if got.Email!=email{t.Fatalf("email=%q want %q",got.Email,email)}
-	if _,err:=repo.Create(ctx,domain.User{Name:"Duplicate",Email:email});err!=service.ErrEmailExists{t.Fatalf("duplicate error=%v",err)}
+	if _,err:=repo.Create(ctx,domain.User{Name:"Duplicate",Email:email});!errors.Is(err,service.ErrEmailExists){t.Fatalf("duplicate error=%v",err)}
 	if err:=repo.Delete(ctx,created.ID);err!=nil{t.Fatal(err)}
 	if _,err:=repo.GetByID(ctx,created.ID);err!=service.ErrNotFound{t.Fatalf("missing error=%v",err)}
 }
